@@ -216,6 +216,181 @@ def simulate_growth(i_cycle,
     }
 
 
+# ---------------------------------------------------------------------
+# Stage 4: body weight that changes as the child grows
+# ---------------------------------------------------------------------
+
+def weight_from_height(height_cm, h0_cm, w0_kg,
+                       exponent=None):
+    """
+    Body weight at a given height, for a child who started at
+    (h0_cm, w0_kg).
+
+        W = W0 * (H / H0) ** n          with n = WEIGHT_HEIGHT_EXPONENT
+
+    WHY A POWER OF HEIGHT, AND WHY n = 3
+    ------------------------------------
+    Weight is a volume-like quantity and height is a length. If a child
+    grew while keeping the same body SHAPE, every linear dimension would
+    scale together and weight would go as the cube of height. That is
+    called geometric similarity, and n = 3 is its exponent.
+
+    Two sanity arguments for n = 3 over the obvious alternative:
+
+      n = 2 (constant BMI) is wrong, because BMI is weight/height^2, and
+      BMI demonstrably RISES through childhood and adolescence. A rising
+      BMI requires n > 2. Holding BMI constant would have this child
+      reach adulthood at about 44 kg at 164 cm - a BMI of 16.4, clearly
+      too light.
+
+      n = 3 makes BMI rise in direct proportion to height, which matches
+      the real pattern well enough for a toy model. For this child it
+      gives a BMI of 16.4 at 132 cm rising to about 20.3 at 164 cm, which
+      is a believable path.
+
+    It is still a simplification: real children gain weight partly
+    independently of height, especially in puberty, and a real boy's BMI
+    curve is not a straight line in height. The exponent is exposed as a
+    parameter so it can be changed.
+    """
+    n = P.WEIGHT_HEIGHT_EXPONENT if exponent is None else exponent
+    return w0_kg * (height_cm / h0_cm) ** n
+
+
+def simulate_growth_dynamic(weight_grid, f_grid, i_grid, harm_grid,
+                            alpha=P.ALPHA_PER_CM,
+                            beta=P.BETA_PUBERTY_ACCEL,
+                            age0=P.AGE0_YEARS,
+                            h0=P.H0_CM,
+                            w0=P.W0_KG,
+                            dt=P.DT_GROWTH_YEARS):
+    """
+    Like simulate_growth, but body weight changes as the child grows, and
+    the dose follows that weight.
+
+    HOW THE DOSE FOLLOWS THE WEIGHT
+    -------------------------------
+    The dose is prescribed in mg per kg per day, so the actual milligrams
+    injected each day rise as the child gets heavier. That is handled
+    before this function is called: `weight_grid` and the three `*_grid`
+    arrays are a lookup table built by running the fast GH/IGF-1 model at
+    the SAME mg/kg dose across a range of body weights. Here we simply
+    look up the right row for the child's current weight.
+
+    Note the two effects pull in opposite directions and nearly cancel:
+      * a heavier child receives more total hormone (dose x weight), but
+      * it is diluted into a bigger volume (Vd x weight).
+    What does NOT cancel is the body's own GH output, which is an
+    absolute amount per day and so gets more dilute as the child grows.
+    So a growing child drifts slightly DOWN in IGF-1 at a fixed mg/kg
+    dose, and the drift is biggest for an untreated child.
+
+    A FOURTH SLOW STATE
+    -------------------
+    Harm is now accumulated as it happens, because the instantaneous harm
+    fraction changes as weight changes:
+        dHarmAccum/dt = harm(W(t))
+    and the reported harm is HarmAccum divided by the time grown.
+    """
+    phi_target = P.T_PUBERTY_YEARS - age0
+    max_steps = int(np.ceil((P.SIM_END_AGE_YEARS - age0) / dt)) + 1
+
+    ages    = np.empty(max_steps + 1)
+    heights = np.empty(max_steps + 1)
+    weights = np.empty(max_steps + 1)
+    fuels   = np.empty(max_steps + 1)
+    speeds  = np.empty(max_steps + 1)
+    doses   = np.empty(max_steps + 1)
+    igfs    = np.empty(max_steps + 1)
+
+    def lookups(height_cm):
+        """Current weight, and the IGF-1 quantities that go with it."""
+        w = weight_from_height(height_cm, h0, w0)
+        return (w,
+                float(np.interp(w, weight_grid, f_grid)),
+                float(np.interp(w, weight_grid, i_grid)),
+                float(np.interp(w, weight_grid, harm_grid)))
+
+    def deriv(age, y):
+        """y = [H, B, Phi, HarmAccum]."""
+        _, f_eff, i_mean, harm = lookups(y[0])
+        speed = baseline_speed(age) * f_eff
+        return np.array([speed,
+                         -(P.C0_PER_YEAR + alpha * speed),
+                         1.0 + beta * (i_mean / P.I_FEEDBACK_NG_PER_ML),
+                         harm]), speed
+
+    y = np.array([h0, P.B0_FUEL, 0.0, 0.0])
+    age = age0
+
+    w, f_eff, i_mean, _ = lookups(y[0])
+    ages[0], heights[0], weights[0], fuels[0] = age, y[0], w, y[1]
+    speeds[0] = baseline_speed(age) * f_eff
+    igfs[0] = i_mean
+    doses[0] = w          # mg/day is filled in by the caller's dose/kg
+
+    closure_age, closure_reason, n = None, "simulation ended", 0
+
+    for _ in range(max_steps):
+        k1, _ = deriv(age, y)
+        k2, _ = deriv(age + 0.5 * dt, y + 0.5 * dt * k1)
+        k3, _ = deriv(age + 0.5 * dt, y + 0.5 * dt * k2)
+        k4, _ = deriv(age + dt, y + dt * k3)
+        y_next = y + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+        age_next = age + dt
+
+        frac_tank = _crossing_fraction(y[1], y_next[1], 0.0)
+        frac_timer = _crossing_fraction(y[2], y_next[2], phi_target)
+
+        hit = reason = None
+        if frac_tank is not None and frac_timer is not None:
+            hit, reason = ((frac_tank, "fuel tank empty")
+                           if frac_tank <= frac_timer
+                           else (frac_timer, "puberty timer"))
+        elif frac_tank is not None:
+            hit, reason = frac_tank, "fuel tank empty"
+        elif frac_timer is not None:
+            hit, reason = frac_timer, "puberty timer"
+
+        if hit is not None:
+            y = y + hit * (y_next - y)
+            age = age + hit * dt
+            closure_age, closure_reason = age, reason
+
+        else:
+            y, age = y_next, age_next
+
+        n += 1
+        w, f_eff, i_mean, _ = lookups(y[0])
+        ages[n], heights[n], weights[n], fuels[n] = age, y[0], w, y[1]
+        speeds[n] = baseline_speed(age) * f_eff
+        igfs[n] = i_mean
+        doses[n] = w
+
+        if hit is not None:
+            break
+
+    if closure_age is None:
+        closure_age = ages[n]
+
+    grown_years = max(closure_age - age0, 1e-12)
+
+    return {
+        "age": ages[:n + 1],
+        "height": heights[:n + 1],
+        "weight": weights[:n + 1],
+        "fuel": fuels[:n + 1],
+        "speed": speeds[:n + 1],
+        "igf": igfs[:n + 1],
+        "weight_track": doses[:n + 1],
+        "final_height": float(heights[n]),
+        "final_weight": float(weights[n]),
+        "closure_age": float(closure_age),
+        "closure_reason": closure_reason,
+        "harm": float(y[3] / grown_years),
+    }
+
+
 def _crossing_fraction(v_start, v_end, target):
     """
     If a quantity crosses `target` during a step, return where in the step

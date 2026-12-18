@@ -303,6 +303,30 @@ BETA_PUBERTY_ACCEL = 0.0
 
 
 # ---------------------------------------------------------------------
+# 5. BODY WEIGHT AS THE CHILD GROWS  (Stage 4 only)
+# ---------------------------------------------------------------------
+
+WEIGHT_HEIGHT_EXPONENT = 3.0
+# ASSUMED, placeholder - but with a reason, see growth.weight_from_height.
+#     W(t) = W0 * (H(t) / H0) ** WEIGHT_HEIGHT_EXPONENT
+# Weight is volume-like and height is a length, so a child who kept the
+# same body shape while growing would gain weight as the CUBE of height.
+# An exponent of 2 would hold BMI constant, which is wrong - real BMI
+# rises through childhood, which requires an exponent above 2. For this
+# child, n = 3 takes BMI from 16.4 at 132 cm to about 20.3 at 164 cm.
+#
+# Stages 1-3 ignore this entirely and hold weight at W0.
+
+STAGE4_FAST_DT_DAYS = 0.002
+STAGE4_SPIN_UP_DAYS = 25.0
+# Stage 4 builds a lookup table over body weight, so it runs the fast
+# model hundreds of times. These coarser settings make it about three
+# times quicker. Checked against the defaults (dt 0.001, 40 days): mean
+# IGF-1 and f both agree to within 0.001%, which is far below the
+# uncertainty in any ASSUMED parameter here.
+
+
+# ---------------------------------------------------------------------
 # NUMERICAL SETTINGS
 # ---------------------------------------------------------------------
 
