@@ -50,10 +50,17 @@ volume (L) comes out directly in ng/mL, with no conversion factor.
 # treating GH deficiency in the first place. Whenever you see "typical"
 # in the output, read it as "the target", not "another patient".
 
-AGE0_YEARS = 10.0     # ASSUMED, placeholder. Starting age.
-W0_KG      = 30.0     # ASSUMED, placeholder. Starting body weight.
-H0_CM      = 138.0    # ASSUMED, placeholder. Starting height.
+SEX = "male"
+# GIVEN by the user. Affects the puberty timings in section 4 only.
 
+AGE0_YEARS = 11.0     # GIVEN by the user.
+H0_CM      = 132.08   # GIVEN by the user: 4 ft 4 in = 52 in x 2.54.
+W0_KG      = 28.576   # GIVEN by the user: 63 lb x 0.45359237.
+
+# For context, NOT used by the model: a typical 11-year-old boy is around
+# 143 cm and 36 kg. This child is well below both, which is what you would
+# expect of untreated GH deficiency and is consistent with the subject.
+#
 # Stages 1-3 hold weight fixed at W0_KG. Stage 4 makes it change over time.
 
 
@@ -61,13 +68,41 @@ H0_CM      = 138.0    # ASSUMED, placeholder. Starting height.
 # 1. GH DOSING / PHARMACOKINETICS
 # ---------------------------------------------------------------------
 
-BASE_DOSE_MG_PER_KG_PER_DAY = 0.03
-# ASSUMED, placeholder.
-# This is the "1x" reference dose. It is in the same ballpark as figures
-# commonly quoted for paediatric GH therapy (roughly 0.2 mg/kg/week, which
-# is about 0.03 mg/kg/day), but I have NOT verified it against a source in
-# this project, so treat it as a made-up reference point for the sweep.
-# THIS IS NOT A DOSING RECOMMENDATION.
+BASE_DOSE_MG_PER_KG_PER_DAY = 0.01048
+# CALIBRATED by calibrate.py. THIS IS NOT A DOSING RECOMMENDATION.
+#
+# "1x" is now defined as the REPLACEMENT dose: the dose that brings this
+# GH-deficient child's IGF-1 up to the level the benchmark boy sits at
+# (about 203 ng/mL), and no further. That is what replacement means - put
+# the missing hormone back. Every multiple above 1x is then genuine
+# excess, which is exactly what the research question asks about.
+#
+# For this child it works out at 0.299 mg/day, or 2.10 mg/week.
+#
+# WHY THIS CHANGED, AND AN HONEST DISCREPANCY
+# -------------------------------------------
+# The earlier value was 0.03 mg/kg/day, picked because it was in the
+# ballpark of figures commonly quoted for paediatric GH therapy (roughly
+# 0.2 mg/kg/week). That turned out to drive this model's IGF-1 to 277
+# ng/mL - far ABOVE the benchmark boy's 203 - which made even the "1x"
+# dose register as harmful and made treated children finish TALLER than
+# the benchmark. Both were signs the reference point was wrong.
+#
+# But note what that implies: in this model, the dose needed merely to
+# normalise IGF-1 is about one third of the commonly quoted clinical
+# dose. Two readings, and I cannot tell which is right from inside the
+# model:
+#   (a) The model is too sensitive to GH - most likely EC50_GH_NG_PER_ML
+#       is set too low, so too little hormone does too much.
+#   (b) Real GH therapy deliberately aims ABOVE a typical child's IGF-1,
+#       because the goal is catch-up growth, not mere normality.
+# Both may be true at once. This is flagged in the README as an open
+# question rather than silently papered over.
+
+CLINICAL_REFERENCE_DOSE_MG_PER_KG_PER_DAY = 0.03
+# ASSUMED, and NOT verified against a source. Kept only so the dose sweep
+# can mark where the commonly quoted clinical figure falls - it lands near
+# 2.9x on the new scale. It is a landmark on a chart, nothing more.
 
 VD_PER_KG_L = 0.07
 # ASSUMED, placeholder.
@@ -180,23 +215,28 @@ HILL_EXPONENT = 3.0
 # slower as they get older, and the slowdown is gradual, not sudden. The
 # second term is a bell-shaped bump for the pubertal growth spurt.
 
-V_MAX_CM_PER_YEAR     = 6.7    # ASSUMED, placeholder. Height of the decline curve.
-AGE_DECLINE_MID_YEARS = 13.5   # ASSUMED, placeholder. Age the decline is halfway down.
+V_MAX_CM_PER_YEAR     = 4.9010  # CALIBRATED by calibrate.py - see below.
+PUBERTY_AMP_CM_PER_YEAR = 8.0875  # CALIBRATED by calibrate.py - see below.
+#
+# These two are SOLVED FOR, not guessed, by calibrate.py. They are the
+# unique pair that makes the benchmark boy hit both of these at once:
+#     * a peak growth speed of 9.5 cm/year (ASSUMED: typical male peak)
+#     * a total gain of 32.5 cm from age 11 to plate closure, which takes
+#       a typical boy from about 143.5 cm to about 176 cm (both ASSUMED)
+# Because growth speed is linear in these two constants, and both targets
+# are linear in growth speed, it is just two equations in two unknowns.
+# Re-run calibrate.py after changing any of the shape constants below.
+
+AGE_DECLINE_MID_YEARS = 15.0   # ASSUMED, placeholder. Age the decline is halfway down.
 DECLINE_WIDTH_YEARS   = 1.3    # ASSUMED, placeholder. How spread out the decline is.
-PUBERTY_AMP_CM_PER_YEAR = 4.0  # ASSUMED, placeholder. Height of the puberty bump.
-PUBERTY_PEAK_AGE_YEARS  = 13.0 # ASSUMED, placeholder. Age of peak growth spurt.
-PUBERTY_WIDTH_YEARS     = 1.1  # ASSUMED, placeholder. How wide the spurt is.
+PUBERTY_PEAK_AGE_YEARS  = 14.0 # ASSUMED, placeholder. Age of peak growth spurt.
+PUBERTY_WIDTH_YEARS     = 1.0  # ASSUMED, placeholder. How wide the spurt is.
 #
-# These six numbers were chosen together so that the BENCHMARK child (a
-# typical, untreated child, whose IGF-1 settles near 198 ng/mL, giving
-# f = 0.82) grows at roughly 5 cm/year at age 10, peaks around 6.5 cm/year
-# in mid-puberty, and has nearly stopped by age 16. That counts as
-# CALIBRATED, not measured.
-#
-# HONEST LIMITATION: a real pubertal peak is more like 8-10 cm/year. This
-# curve under-shoots the spurt. I left it rather than tune it upward,
-# because the research question depends on the SHAPE (fast, then slowing,
-# then stopping), not on the exact peak.
+# THESE ARE MALE TIMINGS. Boys hit their growth spurt about one and a half
+# to two years later than girls, and keep growing later. The earlier
+# version of this file used a peak at 13.0 and closure at 16.0, which
+# matched neither sex cleanly. If you ever model a girl, these three
+# numbers and T_PUBERTY_YEARS are what change - then re-run calibrate.py.
 
 
 # ---------------------------------------------------------------------
@@ -234,8 +274,8 @@ ALPHA_PER_CM = 0.0
 # alpha = 0 means the hypothesis is switched off entirely.
 
 ALPHA_ZERO   = 0.0     # hypothesis off: the timer always closes the plates
-ALPHA_MEDIUM = 0.010   # ASSUMED. Roughly the tipping point - see below.
-ALPHA_HIGH   = 0.020   # ASSUMED. Tank clearly wins over the timer.
+ALPHA_MEDIUM = 0.00677 # CALIBRATED: the exact tipping point, from calibrate.py.
+ALPHA_HIGH   = 0.01354 # CALIBRATED: twice the tipping point.
 #
 # Why these values: the benchmark child grows about 30 cm between age 10
 # and 16. Over those 6 years the steady drain uses 0.12 * 6 = 0.72 of the
@@ -245,9 +285,10 @@ ALPHA_HIGH   = 0.020   # ASSUMED. Tank clearly wins over the timer.
 # ALPHA_MEDIUM sits right at that tipping point on purpose, so the sweep
 # in Stage 3 straddles it.
 
-T_PUBERTY_YEARS = 16.0
+T_PUBERTY_YEARS = 17.5
 # ASSUMED, placeholder. The age at which the puberty timer closes the
-# plates on its own.
+# plates on its own. MALE value: boys' growth plates fuse later than
+# girls'. Was 16.0 when the model had no sex.
 
 BETA_PUBERTY_ACCEL = 0.0
 # THE OPTIONAL SECOND DIAL, default OFF as requested.

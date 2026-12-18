@@ -65,9 +65,9 @@ def main():
     print("STAGE 2: growth speed and growth-plate closure")
     print("=" * 74)
     print("Subject:   a GH-DEFICIENT child "
-          f"(age {P.AGE0_YEARS:.0f}, {P.W0_KG:.0f} kg, {P.H0_CM:.0f} cm)")
+          f"(age {P.AGE0_YEARS:.0f}, {P.W0_KG:.1f} kg, {P.H0_CM:.1f} cm)")
     print("Benchmark: a typical child, untreated - the height we are aiming at")
-    print(f"Puberty timer closes the plates at age {P.T_PUBERTY_YEARS:.0f}.")
+    print(f"Puberty timer closes the plates at age {P.T_PUBERTY_YEARS:g}.")
     print()
 
     # -----------------------------------------------------------------
@@ -113,7 +113,8 @@ def main():
     print("-" * 74)
     print("TURNING THE ALPHA DIAL (full sweep comes in Stage 3)")
     print("-" * 74)
-    print(f"{'':<26}{'alpha=0':>22}{'alpha=0.010':>22}{'alpha=0.020':>22}")
+    print(f"{'':<26}" + "".join(f"{'alpha=' + f'{a:g}':>22}"
+          for a in (P.ALPHA_ZERO, P.ALPHA_MEDIUM, P.ALPHA_HIGH)))
     print(f"{'scenario':<26}" + "".join(f"{'ht / closed at':>22}" for _ in range(3)))
 
     alpha_results = {}
@@ -214,12 +215,12 @@ def make_plots(scenarios, benchmark, alpha_results):
 
     ax_h.axvline(P.T_PUBERTY_YEARS, color=TEXT_SECONDARY, linewidth=1.0,
                  linestyle=":")
-    ax_h.annotate(f"puberty timer closes\nthe plates at {P.T_PUBERTY_YEARS:.0f}",
-                  xy=(P.T_PUBERTY_YEARS - 0.15, 141), fontsize=9,
+    ax_h.annotate(f"puberty timer closes\nthe plates at {P.T_PUBERTY_YEARS:g}",
+                  xy=(P.T_PUBERTY_YEARS - 0.2, P.H0_CM + 9), fontsize=9,
                   color=TEXT_SECONDARY, ha="right")
     ax_h.legend(frameon=False, fontsize=9, loc="upper left",
                 labelcolor=TEXT_PRIMARY, ncol=2, columnspacing=1.4)
-    ax_h.set_title("Height vs age, GH-deficient child (alpha = 0)",
+    ax_h.set_title("Height vs age, GH-deficient boy (alpha = 0)",
                    loc="left", fontsize=12, pad=10)
     ax_h.set_ylabel("height (cm)")
     ax_h.set_xlabel("age (years)")
@@ -242,9 +243,9 @@ def make_plots(scenarios, benchmark, alpha_results):
     # height?" - a line that turns downward would mean yes.
     # alpha = 0 and alpha = 0.010 land within half a cm of each other, so
     # their end-labels are nudged apart by hand.
-    alpha_styles = [(P.ALPHA_ZERO, "alpha = 0", "#257de0", 9),
-                    (P.ALPHA_MEDIUM, "alpha = 0.010", "#f47230", -9),
-                    (P.ALPHA_HIGH, "alpha = 0.020", "#00b894", 0)]
+    alpha_styles = [(P.ALPHA_ZERO, f"alpha = {P.ALPHA_ZERO:g}", "#257de0", 9),
+                    (P.ALPHA_MEDIUM, f"alpha = {P.ALPHA_MEDIUM:g}", "#f47230", -9),
+                    (P.ALPHA_HIGH, f"alpha = {P.ALPHA_HIGH:g}", "#00b894", 0)]
     for a, lab, colour, y_nudge in alpha_styles:
         hs = [alpha_results[(m, a)]["final_height"] for m in DOSE_MULTIPLIERS]
         ax_i.plot(DOSE_MULTIPLIERS, hs, color=colour,
@@ -272,7 +273,7 @@ def make_plots(scenarios, benchmark, alpha_results):
     ax_i.set_xlim(-0.4, 9.2)
 
     fig.suptitle("Stage 2 - growth speed and growth-plate closure\n"
-                 "Subject: a GH-deficient child. Experimental curiosity, "
+                 "Subject: a GH-deficient 11-year-old boy. Experimental curiosity, "
                  "all parameters ASSUMED. Not medical advice.",
                  fontsize=11, color=TEXT_SECONDARY, y=0.996)
     fig.tight_layout(rect=(0, 0, 0.9, 0.955))
