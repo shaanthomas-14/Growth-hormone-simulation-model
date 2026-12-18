@@ -123,7 +123,7 @@ def rk4_step(y, dt, vd_litres, s0_ug_per_day):
 
 def simulate(dose_mg_per_kg_per_day,
              weight_kg=P.W0_KG,
-             s0_ug_per_day=P.S0_TYPICAL_UG_PER_DAY,
+             s0_ug_per_day=P.S0_DEFICIENT_UG_PER_DAY,
              n_days=30.0,
              dt=P.DT_DAYS,
              y_init=None):
@@ -137,7 +137,9 @@ def simulate(dose_mg_per_kg_per_day,
     weight_kg : float
         Body weight. Sets both the total dose and the volume Vd.
     s0_ug_per_day : float
-        Endogenous GH capacity (use P.S0_DEFICIENT_... or P.S0_TYPICAL_...).
+        Endogenous GH capacity. Defaults to the GH-DEFICIENT value, since
+        that is who this project is about. Pass P.S0_TYPICAL_UG_PER_DAY to
+        run the benchmark (typical) child instead.
     n_days : float
         How long to simulate.
     dt : float
@@ -199,6 +201,76 @@ def simulate(dose_mg_per_kg_per_day,
         "G": Y[:, 1] / vd_litres,
         "vd_litres": vd_litres,
         "dose_ug_per_day": dose_ug_per_day,
+    }
+
+
+# ---------------------------------------------------------------------
+# The two-timescale shortcut
+# ---------------------------------------------------------------------
+
+def daily_steady_cycle(dose_mg_per_kg_per_day,
+                       weight_kg=P.W0_KG,
+                       s0_ug_per_day=P.S0_DEFICIENT_UG_PER_DAY,
+                       spin_up_days=40.0,
+                       dt=P.DT_DAYS):
+    """
+    Run the fast GH/IGF-1 model until its daily cycle repeats, then return
+    one representative day of it.
+
+    WHY THIS EXISTS
+    ---------------
+    The model has two wildly different timescales:
+
+        FAST   GH is cleared from the blood in about 40 minutes, and the
+               whole GH/IGF-1 system settles into a repeating daily cycle
+               within a couple of weeks. It needs steps of ~1 minute.
+        SLOW   Height and the growth plates change over MONTHS AND YEARS.
+
+    Simulating 10 years of growth at 1-minute steps would be about
+    5 million steps per scenario. With dozens of scenarios in Stage 3,
+    that is unworkable in plain Python.
+
+    The way out is to notice that, as long as the dose and the body weight
+    are held constant, EVERY DAY OF THE FAST MODEL IS IDENTICAL once it
+    has settled. So we only need to compute that one day - once - and then
+    hand its summary to the slow model. This is a standard technique
+    called timescale separation.
+
+    WHAT IT RETURNS, AND WHY IT IS NOT JUST THE AVERAGE
+    ---------------------------------------------------
+    Growth speed depends on IGF-1 through the curved function f(I). For a
+    curved function, the average of f is NOT the same as f of the average:
+
+        mean( f(I) )   !=   f( mean(I) )
+
+    So this function returns the whole day's IGF-1 trace, and the caller
+    averages f over it. Averaging I first and then applying f would
+    overstate growth, because f bends over.
+
+    Returns
+    -------
+    dict with:
+        I_cycle : IGF-1 across one settled day (array)
+        G_cycle : blood GH across the same day (array)
+        I_mean  : mean IGF-1 over that day
+        G_mean  : mean blood GH over that day
+        harm    : fraction of the day with IGF-1 above the upper-normal
+                  threshold
+    """
+    run = simulate(dose_mg_per_kg_per_day, weight_kg, s0_ug_per_day,
+                   n_days=spin_up_days, dt=dt)
+
+    # Take the LAST full day, by which point the cycle has settled.
+    last_day = (run["t"] >= spin_up_days - 1.0) & (run["t"] < spin_up_days)
+    I_cycle = run["I"][last_day]
+    G_cycle = run["G"][last_day]
+
+    return {
+        "I_cycle": I_cycle,
+        "G_cycle": G_cycle,
+        "I_mean": float(I_cycle.mean()),
+        "G_mean": float(G_cycle.mean()),
+        "harm": fraction_time_above(I_cycle),
     }
 
 

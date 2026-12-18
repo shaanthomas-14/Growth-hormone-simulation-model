@@ -16,12 +16,22 @@ should be used to reason about a real child's treatment.
 For a child of a given body weight and height, at what weight-based GH dose
 does extra hormone stop adding height and start doing harm?
 
+## Who this models
+
+The subject is a child with **growth hormone deficiency**. Every treated
+scenario uses the deficient endogenous-GH setting.
+
+The "typical child" is **not a second patient** — it is the **benchmark**, the
+adult height the deficient child's treatment is being measured against, since
+reaching roughly typical adult height is the point of treating GH deficiency.
+Read "typical" as "the target" throughout the output.
+
 ## Status
 
 | Stage | What it adds | Done |
 |---|---|---|
 | 1 | GH dosing (pharmacokinetics) + the IGF-1 feedback loop | ✅ |
-| 2 | Growth speed and growth-plate closure; height vs age | ⬜ |
+| 2 | Growth speed and growth-plate closure; height vs age | ✅ |
 | 3 | Dose sweep across alpha values + harm metric | ⬜ |
 | 4 | Variable weight and height; weight grows with the child | ⬜ |
 | 5 | (Optional) fit to real data | ⬜ |
@@ -38,18 +48,21 @@ Then, from inside the repository folder:
 
 ```bash
 python3 stage1_run.py
+python3 stage2_run.py
 ```
 
-That prints a results table plus a set of sanity checks, and writes
-`figures/stage1_gh_igf.png`.
+Each prints a results table plus a set of sanity checks, and writes a figure
+into `figures/`. Stage 1 takes a second or two; Stage 2 takes about 15.
 
 ## Files
 
 | File | What it holds |
 |---|---|
 | `params.py` | Every constant, each labelled ASSUMED / CALIBRATED / FROM SOURCE |
-| `pk_igf.py` | The Stage 1 equations and the RK4 integrator |
-| `stage1_run.py` | Runs the Stage 1 scenarios, prints checks, draws the figure |
+| `pk_igf.py` | The fast model: GH pharmacokinetics, IGF-1, and the RK4 integrator |
+| `growth.py` | The slow model: growth speed, the fuel tank, the puberty timer |
+| `stage1_run.py` | Stage 1 scenarios, checks and figure |
+| `stage2_run.py` | Stage 2 scenarios, checks and figure |
 
 ## The Stage 1 model
 
@@ -73,6 +86,47 @@ The daily injection is a sudden jump in `D`, so it is applied directly to the
 state rather than being written into the differential equations. Everything
 else is stepped forward with fourth-order Runge-Kutta at `dt` = 0.001 day.
 
+## The Stage 2 model
+
+Three more quantities, changing over years rather than minutes:
+
+- **H** — height (cm)
+- **B** — fuel left in the growth-plate tank (starts at 1, no real units)
+- **Φ** — the puberty clock (years)
+
+```
+dH/dt   = speed = baseline_speed(age) · f(I)
+dB/dt   = −(c0 + α · speed)
+dΦ/dt   = 1 + β · (I / I_fb)
+
+f(I)    = I^h / (I^h + I50^h)        fraction of growth potential unlocked
+```
+
+`baseline_speed(age)` is an S-shaped decline plus a bell-shaped puberty bump.
+The plates close at whichever comes **first**: B reaching 0, or Φ reaching
+`T_PUBERTY − AGE0`. Final height is the height at that instant.
+
+α is the dial for "faster growth burns the plate faster", default **0**.
+β is the optional dial for "high IGF-1 brings puberty forward", default **0**.
+At β = 0 the clock runs at exactly 1 year per year, so the timer fires exactly
+at `T_PUBERTY`.
+
+### Why the model is split into a fast half and a slow half
+
+GH clears from the blood in about 40 minutes; height changes over years.
+Simulating 10 years at the 1-minute steps the GH model needs would be roughly
+5 million steps per scenario — unworkable in plain Python once Stage 3 runs
+dozens of scenarios.
+
+The way out: **while dose and body weight are held constant, every day of the
+fast model is identical once it has settled.** So `pk_igf.daily_steady_cycle`
+computes that one settled day once, and the slow model reuses its summary.
+This is standard timescale separation.
+
+One subtlety worth knowing: the slow model averages **f(I)** over the day, not
+I. Because f is curved, `mean(f(I)) ≠ f(mean(I))`, and averaging I first would
+overstate growth.
+
 ## Known simplifications
 
 These are deliberate, and they limit what the model can be asked:
@@ -88,6 +142,12 @@ These are deliberate, and they limit what the model can be asked:
 4. **IGF-1 binding proteins are not modelled.** Their effect is folded into the
    single clearance rate `kout`.
 5. **No puberty hormones, no nutrition, no bone age, no sex differences.**
+6. **The pubertal growth spurt peaks at about 6.5 cm/year** in the benchmark
+   child. A real spurt is more like 8–10 cm/year. I left this rather than tune
+   it upward, because the research question depends on the shape (fast, then
+   slowing, then stopping), not the exact peak.
+7. **Growth stops abruptly** at closure rather than tapering. By age 16 the
+   speed is already under 1 cm/year, so the jump is small, but it is a jump.
 
 ## Honesty about the parameters
 
@@ -140,3 +200,76 @@ information.
 - Doubling body weight at the same **total** dose halves the blood GH
   concentration (17.4 → 8.7 ng/mL, ratio 0.50).
 - IGF-1 rises monotonically with dose.
+
+## Stage 2 results
+
+With α = 0 (the "faster growth burns the plate" hypothesis switched off, so
+the puberty timer always closes the plates at 16):
+
+| Scenario | IGF-1 | f(I) | final height | vs benchmark | harm |
+|---|---|---|---|---|---|
+| BENCHMARK typical, untreated | 198 | 0.818 | 165.7 cm | — | 0.00 |
+| GH-deficient, untreated | 51 | 0.071 | 140.4 cm | −25.2 cm | 0.00 |
+| GH-deficient, 1× | 277 | 0.921 | 169.1 cm | +3.5 cm | 0.30 |
+| GH-deficient, 2× | 327 | 0.951 | 170.1 cm | +4.5 cm | 0.79 |
+| GH-deficient, 4× | 373 | 0.967 | 170.7 cm | +5.0 cm | 1.00 |
+| GH-deficient, 8× | 414 | 0.976 | 171.0 cm | +5.3 cm | 1.00 |
+
+**Diminishing returns are stark.** What each dose doubling buys:
+
+| Step | Height gained | Harm metric |
+|---|---|---|
+| 0× → 1× | **+28.70 cm** | 0.30 |
+| 1× → 2× | +1.02 cm | 0.79 |
+| 2× → 4× | +0.54 cm | 1.00 |
+| 4× → 8× | +0.30 cm | 1.00 |
+
+Going from no treatment to the base dose is worth nearly 29 cm. Going from 1×
+all the way to 8× — eight times the hormone — buys another 1.9 cm, while the
+harm metric goes from 0.30 to 1.00. That is the research question's answer
+taking shape: in this model the benefit is essentially exhausted at the base
+dose, and everything above it is nearly pure cost.
+
+The mechanism is visible in the `f(I)` column. By the 1× dose f is already
+0.921 out of a maximum of 1.0, so there is only 8% of growth potential left to
+unlock no matter how much more hormone is given.
+
+### Turning the α dial
+
+| Scenario | α = 0 | α = 0.010 | α = 0.020 |
+|---|---|---|---|
+| untreated | 140.4 cm, closed 16.00 | 140.4 cm, closed 16.00 | 140.4 cm, closed 16.00 |
+| 1× | 169.1 cm, closed 16.00 | 168.9 cm, closed 15.76 | 164.1 cm, closed **13.98** |
+| 2× | 170.1 cm, closed 16.00 | 169.8 cm, closed 15.68 | 164.6 cm, closed 13.90 |
+| 4× | 170.7 cm, closed 16.00 | 170.3 cm, closed 15.64 | 164.8 cm, closed 13.86 |
+| 8× | 171.0 cm, closed 16.00 | 170.6 cm, closed 15.62 | 164.9 cm, closed 13.84 |
+
+At α = 0.020 the tank, not the timer, closes the plates — two years early —
+and costs about 5 cm of adult height.
+
+### ⚠️ The honest negative result
+
+**In this model, as it currently stands, extra hormone never lowers final
+height.** At every α tested, final height still rises with dose — just by
+less and less. At α = 0.020 the 8× dose still ends up 0.8 cm *taller* than
+the 1× dose, not shorter.
+
+The reason is a race the dose can't lose. Raising the dose does close the
+plates earlier (13.98 → 13.84 years at high α), but it also raises growth
+speed, and in this parameterisation the speed gain always slightly outruns the
+lost time. A genuine downturn would need the plate-burning effect to be
+stronger relative to the growth benefit than any α tested here makes it.
+
+I have not tuned the numbers to manufacture a downturn. Stage 3 sweeps α
+continuously to find whether a downturn exists anywhere in the range, and if
+it does not, that is the result.
+
+### Sanity checks (all passing)
+
+- Height never decreases in any scenario.
+- The plates never close later than the puberty timer.
+- With α = 0 the timer always closes the plates (the tank is slack by design).
+- Treating the deficient child beats not treating them (140.4 → 169.1 cm).
+- A bigger α never gives a taller adult.
+- Fuel never goes negative.
+- β = 0 leaves the puberty timer exactly at `T_PUBERTY`.
