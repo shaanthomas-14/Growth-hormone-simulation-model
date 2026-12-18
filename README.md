@@ -6,7 +6,7 @@ Python simulation of growth hormone treatment in a child of a given body weight 
 
 ## ⚠️ Disclaimer
 
-**This is a toy educational model. It is not medical advice and contains no
+**This is experimental curiosity. It is not medical advice and contains no
 dosing recommendations.** Every number in `params.py` is either an invented
 placeholder or a value I turned until the output looked sensible. None of it
 has been fitted to patient data or taken from a clinical source. Nothing here
