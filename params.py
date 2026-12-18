@@ -8,16 +8,24 @@ HONESTY LABELS
 --------------
 Each parameter carries one of these tags:
 
+  GIVEN        -> supplied by the user. The child's own age, height,
+                  weight and sex. Not invented and not tunable.
   ASSUMED      -> I made this number up as a plausible placeholder.
                   It has the right order of magnitude, but it is NOT
                   taken from a paper. Do not trust it.
-  CALIBRATED   -> I chose this number so that one specific model output
-                  lands at a target value (the target is named in the
-                  comment). This is a modelling choice, not a measurement.
+  CALIBRATED   -> SOLVED FOR by calibrate.py, so that a named model
+                  output lands on a named target. A modelling choice,
+                  not a measurement - but a reproducible one: re-run
+                  calibrate.py and you get the same number back.
   FROM SOURCE  -> taken from a named, real source.
 
 Right now there are ZERO "FROM SOURCE" parameters. I did not want to
-invent citations. Everything below is ASSUMED or CALIBRATED.
+invent citations. Everything here is GIVEN, ASSUMED or CALIBRATED.
+
+The six CALIBRATED values are BASE_DOSE_MG_PER_KG_PER_DAY,
+KIN_NG_PER_ML_PER_DAY, V_MAX_CM_PER_YEAR, PUBERTY_AMP_CM_PER_YEAR,
+ALPHA_MEDIUM and ALPHA_HIGH. If you change any ASSUMED constant that
+feeds them, re-run calibrate.py and copy the new values back here.
 
 
 UNITS USED THROUGHOUT

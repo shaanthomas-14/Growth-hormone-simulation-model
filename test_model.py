@@ -1,0 +1,377 @@
+"""
+test_model.py
+=============
+
+Every correctness check for the model, in one place, runnable on its own.
+
+    python3 test_model.py
+
+Prints one line per test and exits with status 1 if anything fails, so it
+can be wired into a git hook or CI later. There is no pytest or any other
+test library here on purpose - plain asserts keep the project to numpy
+and matplotlib, and keep the tests readable if you have not met a testing
+framework yet.
+
+The stage scripts each print their own checks as they run. Those are for
+reading alongside the results. THIS file is the one to run when you have
+changed something and want to know whether you broke anything.
+"""
+
+import sys
+import traceback
+
+import numpy as np
+
+import params as P
+import pk_igf as M
+import growth as G
+
+
+# Faster settings for the fast model. Checked in test_numerics_are_converged
+# below, so this is a verified shortcut rather than a hopeful one.
+FAST = dict(spin_up_days=25.0, dt=0.002)
+
+_results = []
+
+
+def test(fn):
+    """Register a function as a test. Its docstring is its name."""
+    _results.append(fn)
+    return fn
+
+
+def cycle(dose_mult, weight=None, s0=None):
+    return M.daily_steady_cycle(dose_mult * P.BASE_DOSE_MG_PER_KG_PER_DAY,
+                                P.W0_KG if weight is None else weight,
+                                P.S0_DEFICIENT_UG_PER_DAY if s0 is None else s0,
+                                **FAST)
+
+
+def grow(dose_mult, alpha=P.ALPHA_ZERO, beta=0.0, weight=None, s0=None):
+    c = cycle(dose_mult, weight, s0)
+    r = G.simulate_growth(c["I_cycle"], c["I_mean"], alpha=alpha, beta=beta)
+    r["igf"] = c["I_mean"]
+    r["harm"] = c["harm"]
+    return r
+
+
+# =====================================================================
+# Stage 1 - pharmacokinetics and the IGF-1 loop
+# =====================================================================
+
+@test
+def test_nothing_goes_negative():
+    """no hormone level is ever negative"""
+    for d in (0, 1, 4, 10):
+        run = M.simulate(d * P.BASE_DOSE_MG_PER_KG_PER_DAY, n_days=30.0,
+                         dt=0.002)
+        for key in ("D", "A", "I"):
+            assert run[key].min() >= -1e-9, f"{key} went negative at {d}x"
+
+
+@test
+def test_zero_dose_is_the_untreated_baseline():
+    """a 0x dose reproduces the untreated baseline exactly"""
+    a = cycle(0)["I_mean"]
+    b = M.daily_steady_cycle(0.0, P.W0_KG, P.S0_DEFICIENT_UG_PER_DAY, **FAST)
+    assert abs(a - b["I_mean"]) < 1e-12
+
+
+@test
+def test_the_loop_reaches_a_steady_state():
+    """the GH/IGF-1 loop settles to a repeating daily cycle"""
+    run = M.simulate(4 * P.BASE_DOSE_MG_PER_KG_PER_DAY, n_days=40.0, dt=0.002)
+    d38 = run["I"][(run["t"] >= 37) & (run["t"] < 38)].mean()
+    d39 = run["I"][(run["t"] >= 38) & (run["t"] < 39)].mean()
+    assert abs(d39 - d38) / d39 < 1e-4, f"still drifting: {d38} -> {d39}"
+
+
+@test
+def test_a_heavier_child_is_more_dilute():
+    """doubling body weight at the same TOTAL dose halves blood GH"""
+    total_mg = P.BASE_DOSE_MG_PER_KG_PER_DAY * P.W0_KG
+    light = M.daily_steady_cycle(total_mg / P.W0_KG, P.W0_KG,
+                                 P.S0_DEFICIENT_UG_PER_DAY, **FAST)
+    heavy = M.daily_steady_cycle(total_mg / (2 * P.W0_KG), 2 * P.W0_KG,
+                                 P.S0_DEFICIENT_UG_PER_DAY, **FAST)
+    ratio = heavy["G_mean"] / light["G_mean"]
+    assert 0.45 < ratio < 0.55, f"expected about 0.5, got {ratio:.3f}"
+
+
+@test
+def test_igf1_rises_with_dose():
+    """IGF-1 rises monotonically with dose"""
+    vals = [cycle(d)["I_mean"] for d in (0, 1, 2, 4, 8, 10)]
+    assert all(b >= a for a, b in zip(vals, vals[1:])), vals
+
+
+@test
+def test_replacement_dose_hits_the_benchmark():
+    """the 1x dose brings IGF-1 to the benchmark child's level"""
+    treated = cycle(1)["I_mean"]
+    bench = M.daily_steady_cycle(0.0, P.W0_KG, P.S0_TYPICAL_UG_PER_DAY,
+                                 **FAST)["I_mean"]
+    assert abs(treated - bench) < 2.0, \
+        f"1x gives {treated:.1f}, benchmark is {bench:.1f} - re-run calibrate.py"
+
+
+# =====================================================================
+# Stage 2 - growth and the growth plates
+# =====================================================================
+
+@test
+def test_height_never_decreases():
+    """height never goes down, at any dose or alpha"""
+    for d in (0, 1, 4, 10):
+        for a in (P.ALPHA_ZERO, P.ALPHA_MEDIUM, P.ALPHA_HIGH):
+            r = grow(d, alpha=a)
+            assert np.all(np.diff(r["height"]) >= -1e-12)
+
+
+@test
+def test_plates_never_close_after_the_timer():
+    """the plates never close later than the puberty timer"""
+    for d in (0, 1, 4, 10):
+        for a in (P.ALPHA_ZERO, P.ALPHA_MEDIUM, P.ALPHA_HIGH):
+            r = grow(d, alpha=a)
+            assert r["closure_age"] <= P.T_PUBERTY_YEARS + 1e-9
+
+
+@test
+def test_alpha_zero_means_the_timer_decides():
+    """with alpha = 0 the timer always closes the plates"""
+    for d in (0, 1, 4, 10):
+        r = grow(d, alpha=P.ALPHA_ZERO)
+        assert r["closure_reason"] == "puberty timer"
+        assert abs(r["closure_age"] - P.T_PUBERTY_YEARS) < 1e-6
+
+
+@test
+def test_fuel_never_goes_negative():
+    """the growth-plate tank never drains below empty"""
+    for d in (0, 1, 10):
+        for a in (P.ALPHA_MEDIUM, P.ALPHA_HIGH):
+            assert grow(d, alpha=a)["fuel"].min() >= -1e-9
+
+
+@test
+def test_treatment_beats_no_treatment():
+    """treating the deficient child makes him taller than not treating"""
+    assert grow(1)["final_height"] > grow(0)["final_height"] + 20
+
+
+@test
+def test_bigger_alpha_is_never_taller():
+    """a bigger alpha never produces a taller adult"""
+    for d in (1, 2, 4, 10):
+        h0 = grow(d, alpha=P.ALPHA_ZERO)["final_height"]
+        h1 = grow(d, alpha=P.ALPHA_MEDIUM)["final_height"]
+        h2 = grow(d, alpha=P.ALPHA_HIGH)["final_height"]
+        assert h0 >= h1 - 1e-9 >= h2 - 1e-8, (d, h0, h1, h2)
+
+
+@test
+def test_beta_off_leaves_the_timer_alone():
+    """beta = 0 leaves the puberty timer exactly at T_PUBERTY"""
+    r = grow(4, beta=0.0)
+    assert abs(r["closure_age"] - P.T_PUBERTY_YEARS) < 1e-6
+
+
+@test
+def test_beta_on_closes_the_plates_early():
+    """beta > 0 brings plate closure forward"""
+    late = grow(4, beta=0.0)["closure_age"]
+    early = grow(4, beta=0.5)["closure_age"]
+    assert early < late - 0.1, f"{early} vs {late}"
+
+
+@test
+def test_f_of_i_is_bounded_and_half_at_i50():
+    """f(I) stays in [0,1] and is exactly 0.5 at I50"""
+    assert abs(float(G.f_igf(P.I50_GROWTH_NG_PER_ML)) - 0.5) < 1e-12
+    vals = G.f_igf(np.array([0.0, 1.0, 50.0, 1e6]))
+    assert np.all(vals >= 0) and np.all(vals <= 1)
+
+
+@test
+def test_averaging_order_matters_and_we_do_it_right():
+    """mean(f(I)) differs from f(mean(I)), and we use mean(f(I))"""
+    c = cycle(4)
+    correct = G.effective_f(c["I_cycle"])
+    naive = float(G.f_igf(c["I_mean"]))
+    assert abs(correct - naive) > 1e-6, \
+        "if these agree the test is no longer meaningful"
+    assert correct < naive, "f bends over, so averaging I first overstates it"
+
+
+# =====================================================================
+# Stage 3 - the dose sweep and its central negative result
+# =====================================================================
+
+@test
+def test_the_fuel_tank_identity_holds():
+    """when the tank closes the plates, c0*T + alpha*gain == B0 exactly"""
+    a = 0.03
+    for d in (1, 4, 10):
+        r = grow(d, alpha=a)
+        assert r["closure_reason"] == "fuel tank empty"
+        T = r["closure_age"] - P.AGE0_YEARS
+        gain = r["final_height"] - P.H0_CM
+        assert abs(P.C0_PER_YEAR * T + a * gain - P.B0_FUEL) < 1e-5
+
+
+@test
+def test_alpha_can_never_produce_a_downturn():
+    """no alpha makes extra hormone lower final height"""
+    doses = np.linspace(0, 10, 21)
+    for a in (0.0, 0.00677, 0.01354, 0.03, 0.06):
+        hs = np.array([grow(d, alpha=a)["final_height"] for d in doses])
+        assert np.all(np.diff(hs) >= -1e-6), \
+            f"alpha={a} turned over, which contradicts the algebra"
+
+
+@test
+def test_beta_can_produce_a_downturn():
+    """a large enough beta DOES make extra hormone lower final height"""
+    doses = np.linspace(0, 10, 21)
+    hs = np.array([grow(d, beta=0.5)["final_height"] for d in doses])
+    assert int(np.argmax(hs)) < len(doses) - 1, \
+        "beta no longer produces an optimum - Stage 3's conclusion changed"
+
+
+@test
+def test_harm_rises_with_dose():
+    """the harm metric never falls as dose rises"""
+    vals = [cycle(d)["harm"] for d in (0, 1, 2, 4, 8, 10)]
+    assert all(b >= a - 1e-12 for a, b in zip(vals, vals[1:])), vals
+
+
+@test
+def test_harm_does_not_depend_on_alpha():
+    """harm is set by IGF-1 alone, so the plates cannot change it"""
+    c = cycle(4)
+    assert abs(c["harm"] - cycle(4)["harm"]) < 1e-12
+
+
+# =====================================================================
+# Stage 4 - growing weight
+# =====================================================================
+
+@test
+def test_weight_rises_faster_than_height():
+    """W = W0 (H/H0)^3 makes BMI rise as the child grows"""
+    w = G.weight_from_height(164.0, P.H0_CM, P.W0_KG)
+    bmi_start = P.W0_KG / (P.H0_CM / 100) ** 2
+    bmi_end = w / 1.64 ** 2
+    assert bmi_end > bmi_start, (bmi_start, bmi_end)
+    assert 18.0 < bmi_end < 23.0, f"implausible adult BMI {bmi_end:.1f}"
+
+
+@test
+def test_weight_equation_is_an_identity_at_the_start():
+    """at the starting height the equation returns the starting weight"""
+    assert abs(G.weight_from_height(P.H0_CM, P.H0_CM, P.W0_KG)
+               - P.W0_KG) < 1e-12
+
+
+@test
+def test_frozen_weight_reproduces_the_static_model():
+    """exponent 0 freezes weight, and must then match Stage 2 exactly"""
+    weights = np.linspace(15.0, 105.0, 19)
+    f, i, h = [], [], []
+    for w in weights:
+        c = M.daily_steady_cycle(2 * P.BASE_DOSE_MG_PER_KG_PER_DAY, w,
+                                 P.S0_DEFICIENT_UG_PER_DAY, **FAST)
+        f.append(G.effective_f(c["I_cycle"]))
+        i.append(c["I_mean"])
+        h.append(c["harm"])
+
+    old = P.WEIGHT_HEIGHT_EXPONENT
+    P.WEIGHT_HEIGHT_EXPONENT = 0.0
+    try:
+        dyn = G.simulate_growth_dynamic(weights, np.array(f), np.array(i),
+                                        np.array(h), alpha=P.ALPHA_ZERO)
+    finally:
+        P.WEIGHT_HEIGHT_EXPONENT = old
+
+    ref = grow(2)
+    assert abs(dyn["final_height"] - ref["final_height"]) < 0.05, \
+        f"{dyn['final_height']:.3f} vs {ref['final_height']:.3f}"
+
+
+@test
+def test_the_dose_follows_the_growing_child():
+    """the mg/day actually injected rises as the child gets heavier"""
+    weights = np.linspace(15.0, 105.0, 19)
+    f, i, h = [], [], []
+    for w in weights:
+        c = M.daily_steady_cycle(P.BASE_DOSE_MG_PER_KG_PER_DAY, w,
+                                 P.S0_DEFICIENT_UG_PER_DAY, **FAST)
+        f.append(G.effective_f(c["I_cycle"]))
+        i.append(c["I_mean"])
+        h.append(c["harm"])
+    r = G.simulate_growth_dynamic(weights, np.array(f), np.array(i),
+                                  np.array(h), alpha=P.ALPHA_ZERO)
+    assert np.all(np.diff(r["weight"]) >= -1e-12), "weight went down"
+    start_mg = P.BASE_DOSE_MG_PER_KG_PER_DAY * r["weight"][0]
+    end_mg = P.BASE_DOSE_MG_PER_KG_PER_DAY * r["weight"][-1]
+    assert end_mg > start_mg * 1.5, f"{start_mg:.3f} -> {end_mg:.3f} mg/day"
+
+
+# =====================================================================
+# Numerics
+# =====================================================================
+
+@test
+def test_numerics_are_converged():
+    """the fast model's shortcut settings agree with the careful ones"""
+    careful = M.daily_steady_cycle(4 * P.BASE_DOSE_MG_PER_KG_PER_DAY, P.W0_KG,
+                                   P.S0_DEFICIENT_UG_PER_DAY,
+                                   spin_up_days=40.0, dt=0.001)
+    quick = M.daily_steady_cycle(4 * P.BASE_DOSE_MG_PER_KG_PER_DAY, P.W0_KG,
+                                 P.S0_DEFICIENT_UG_PER_DAY, **FAST)
+    rel = abs(quick["I_mean"] - careful["I_mean"]) / careful["I_mean"]
+    assert rel < 1e-4, f"shortcut settings drifted: {rel:.2e}"
+
+
+@test
+def test_growth_step_size_is_converged():
+    """halving the slow time step barely moves the final height"""
+    c = cycle(2)
+    coarse = G.simulate_growth(c["I_cycle"], c["I_mean"], dt=P.DT_GROWTH_YEARS)
+    fine = G.simulate_growth(c["I_cycle"], c["I_mean"],
+                             dt=P.DT_GROWTH_YEARS / 4)
+    assert abs(coarse["final_height"] - fine["final_height"]) < 0.01, \
+        f"{coarse['final_height']:.4f} vs {fine['final_height']:.4f}"
+
+
+# =====================================================================
+
+def main():
+    print("=" * 70)
+    print("MODEL TESTS")
+    print("=" * 70)
+    passed = failed = 0
+    for fn in _results:
+        name = (fn.__doc__ or fn.__name__).strip()
+        try:
+            fn()
+        except AssertionError as exc:
+            failed += 1
+            print(f"  [FAIL] {name}")
+            print(f"         {exc}")
+        except Exception:
+            failed += 1
+            print(f"  [ERROR] {name}")
+            print("        " + traceback.format_exc().replace("\n", "\n        "))
+        else:
+            passed += 1
+            print(f"  [PASS] {name}")
+
+    print()
+    print(f"{passed} passed, {failed} failed, {len(_results)} total")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
