@@ -32,7 +32,7 @@ Read "typical" as "the target" throughout the output.
 |---|---|---|
 | 1 | GH dosing (pharmacokinetics) + the IGF-1 feedback loop | ✅ |
 | 2 | Growth speed and growth-plate closure; height vs age | ✅ |
-| 3 | Dose sweep across alpha values + harm metric | ⬜ |
+| 3 | Dose sweep across alpha values + harm metric | ✅ |
 | 4 | Variable weight and height; weight grows with the child | ⬜ |
 | 5 | (Optional) fit to real data | ⬜ |
 
@@ -49,6 +49,7 @@ Then, from inside the repository folder:
 ```bash
 python3 stage1_run.py
 python3 stage2_run.py
+python3 stage3_run.py
 ```
 
 Each prints a results table plus a set of sanity checks, and writes a figure
@@ -63,6 +64,8 @@ into `figures/`. Stage 1 takes a second or two; Stage 2 takes about 15.
 | `growth.py` | The slow model: growth speed, the fuel tank, the puberty timer |
 | `stage1_run.py` | Stage 1 scenarios, checks and figure |
 | `stage2_run.py` | Stage 2 scenarios, checks and figure |
+| `stage3_run.py` | Stage 3 dose sweep, alpha and beta analysis, two figures |
+| `calibrate.py` | Solves for the calibrated constants; prints them to copy into `params.py` |
 
 ## The Stage 1 model
 
@@ -273,3 +276,74 @@ it does not, that is the result.
 - A bigger α never gives a taller adult.
 - Fuel never goes negative.
 - β = 0 leaves the puberty timer exactly at `T_PUBERTY`.
+
+## Stage 3 results — the answer to the research question
+
+Dose swept from 0× to 10× in steps of 0.25×, for three α values.
+
+| Dose | mg/day | IGF-1 | Harm | α=0 | α=0.00677 | α=0.01354 |
+|---|---|---|---|---|---|---|
+| 0× | 0.000 | 53 | 0.00 | 135.2 | 135.2 | 135.2 |
+| 1× | 0.299 | 203 | 0.00 | 164.2 | 164.2 | 162.3 |
+| 2× | 0.599 | 252 | 0.00 | 167.3 | 167.2 | 164.5 |
+| 3× | 0.898 | 281 | 0.35 | 168.3 | 168.2 | 165.2 |
+| 5× | 1.497 | 317 | 0.71 | 169.2 | 169.1 | 165.8 |
+| 10× | 2.995 | 364 | 1.00 | 170.0 | 169.8 | 166.2 |
+
+**Where does it stop helping?** Defined as the smallest dose reaching 95% of
+the total height gain the sweep achieves: **3.00×** at α = 0 and α = 0.00677,
+**2.25×** at α = 0.01354. At 3× the harm metric is already 0.35.
+
+### The fuel tank provably cannot make extra hormone harmful
+
+Not "did not in our runs" — *cannot*. When the tank is what closes the plates,
+it is empty at closure:
+
+```
+c0·T + α·(height gained) = B0        so    height gained = (B0 − c0·T)/α
+```
+
+T appears only as a penalty. A bigger dose grows the child faster, so the tank
+empties **sooner**, so less of it leaked away on the time-based `c0` drain, so
+height gained goes **up**. And when the timer closes the plates instead, T is
+fixed and a faster child is simply taller. More dose means more height in both
+regimes, for every α.
+
+The identity was verified numerically — `c0·T + α·gain` equals B0 = 1.000000 to
+six decimal places at every dose tested. A scan of α from 0 to 0.08 found no
+downturn anywhere, exactly as the algebra predicts.
+
+### β is the one mechanism that can
+
+β makes the puberty clock run fast when IGF-1 is high. Its penalty is paid in
+**IGF-1**, which keeps climbing with dose long after growth speed has saturated
+— unlike α, whose penalty is paid in time, which a faster-growing child spends
+less of. So β can overtake, and does:
+
+| β | Best dose | Height there | Height at 10× | Lost by overdosing |
+|---|---|---|---|---|
+| 0 | 10× | 169.96 | 169.96 | — |
+| 0.1 | 10× | 168.53 | 168.53 | — |
+| **0.25** | **3.50×** | 164.55 | 163.74 | **0.81 cm** |
+| 0.50 | 1.25× | 158.03 | 153.23 | 4.80 cm |
+| 1.00 | 0.75× | 148.86 | 142.81 | 6.05 cm |
+
+**β stays at 0 by default.** This is an exploration of what the model can do,
+not a change to its settings.
+
+### So: at what dose does extra hormone stop adding height and start doing harm?
+
+In this model, with β off:
+
+- **Height benefit is essentially exhausted by about 3×** the replacement dose.
+- **Harm starts at about 2.5×**, where IGF-1 first crosses the threshold, and
+  reaches 100% of the day by 8×.
+- There is a window from roughly 1× to 2.5× where dose still buys height at no
+  cost by this metric. Above ~3× it is nearly pure cost.
+- **Extra hormone never makes him shorter** unless β is switched on — and then
+  the best dose drops sharply, to 3.5× at β = 0.25 and below 1× at β = 0.5.
+
+Every one of those numbers rests on ASSUMED parameters. The *shape* of the
+answer — a steep early benefit, a hard saturation, and a harm metric that keeps
+climbing after the benefit has stopped — is more trustworthy than any
+particular dose multiple.
