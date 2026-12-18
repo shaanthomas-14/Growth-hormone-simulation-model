@@ -280,7 +280,7 @@ def make_plots(runs, typical):
                    labelcolor=TEXT_PRIMARY)
 
     fig.suptitle("Stage 1 - GH dosing and the IGF-1 feedback loop\n"
-                 "Toy educational model. All parameters ASSUMED placeholders. "
+                 "Experimental curiosity. All parameters ASSUMED placeholders. "
                  "Not medical advice.",
                  fontsize=11, color=TEXT_SECONDARY, y=0.995, ha="center")
     fig.tight_layout(rect=(0, 0, 0.94, 0.955))

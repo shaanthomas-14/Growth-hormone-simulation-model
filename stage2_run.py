@@ -272,7 +272,7 @@ def make_plots(scenarios, benchmark, alpha_results):
     ax_i.set_xlim(-0.4, 9.2)
 
     fig.suptitle("Stage 2 - growth speed and growth-plate closure\n"
-                 "Subject: a GH-deficient child. Toy educational model, "
+                 "Subject: a GH-deficient child. Experimental curiosity, "
                  "all parameters ASSUMED. Not medical advice.",
                  fontsize=11, color=TEXT_SECONDARY, y=0.996)
     fig.tight_layout(rect=(0, 0, 0.9, 0.955))
