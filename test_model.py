@@ -24,6 +24,7 @@ import numpy as np
 
 import params as P
 import subject as S
+import simulation as SIM
 import pk_igf as M
 import growth as G
 
@@ -449,6 +450,88 @@ def test_the_whole_sweep_is_fast_enough_for_a_slider():
     G.simulate_growth_batch(f, b["I_mean"])
     elapsed = time.perf_counter() - t0
     assert elapsed < 2.5, f"sweep took {elapsed:.2f}s"
+
+
+# =====================================================================
+# simulation.py - the layer the app calls
+# =====================================================================
+
+@test
+def test_sweep_covers_the_whole_slider_range():
+    """every dose the slider can select is already in the sweep"""
+    # This is what makes the slider instant: it never triggers a new
+    # simulation, it just picks a row that already exists.
+    sw = SIM.run_sweep(S.DEFAULT)
+    assert sw["doses"][0] == SIM.DOSE_MIN
+    assert abs(sw["doses"][-1] - SIM.DOSE_MAX) < 1e-12
+    assert len(sw["doses"]) == SIM.N_DOSES
+    for d in (0.0, 0.01, 0.0375, SIM.DOSE_MAX):
+        i = SIM.nearest_dose_index(sw, d)
+        assert abs(sw["doses"][i] - d) <= SIM.DOSE_STEP / 2 + 1e-12
+
+
+@test
+def test_sweep_dose_zero_is_the_untreated_child():
+    """the sweep's untreated row really is the untreated child"""
+    sw = SIM.run_sweep(S.DEFAULT)
+    u = sw["untreated_index"]
+    assert sw["doses"][u] == 0.0
+    assert sw["harm"][u] == 0.0
+    ref = G.simulate_growth(sw["I_cycles"][u], sw["I_mean"][u])
+    assert abs(ref["final_height"] - sw["final_height"][u]) < 1e-6
+
+
+@test
+def test_sweep_final_height_never_falls_with_dose():
+    """with the dials off, more dose never predicts a shorter adult"""
+    sw = SIM.run_sweep(S.DEFAULT)
+    d = np.diff(sw["final_height"])
+    assert np.all(d >= -1e-9), float(d.min())
+
+
+@test
+def test_curve_for_stops_at_plate_closure():
+    """the drawn height curve ends where the plates close"""
+    sw = SIM.run_sweep(S.DEFAULT)
+    for i in (0, 10, SIM.N_DOSES - 1):
+        ages, heights = SIM.curve_for(sw, i)
+        assert len(ages) == len(heights) and len(ages) > 1
+        assert ages[-1] <= sw["closure_age"][i] + 1e-9, \
+            (ages[-1], sw["closure_age"][i])
+        assert np.all(np.diff(heights) >= -1e-12)
+
+
+@test
+def test_sweep_works_for_every_combination_of_inputs():
+    """no combination of app inputs crashes or returns nonsense"""
+    # The app lets these be chosen freely, so every combination has to
+    # produce a usable result - including the awkward corners, like a
+    # 16-year-old entered as late-pubertal with almost no growth left.
+    for sex in ("male", "female"):
+        for age in (6.0, 11.0, 16.0):
+            for stage in S.PUBERTY_ORDER:
+                for sev in ("none (typical child)", "complete"):
+                    subj = S.Subject(age_years=age, sex=sex, severity=sev,
+                                     puberty_stage=stage)
+                    sw = SIM.run_sweep(subj)
+                    fh = sw["final_height"]
+                    assert np.all(np.isfinite(fh)), (sex, age, stage, sev)
+                    assert np.all(fh >= subj.height_cm - 1e-9), \
+                        (sex, age, stage, sev, fh.min(), subj.height_cm)
+                    assert np.all(np.isfinite(sw["I_mean"]))
+                    assert np.all((sw["harm"] >= 0) & (sw["harm"] <= 1))
+
+
+@test
+def test_a_healthier_child_gains_less_from_treatment():
+    """the milder the deficiency, the less treatment adds"""
+    gains = []
+    for sev in S.SEVERITY_ORDER:
+        sw = SIM.run_sweep(S.Subject(severity=sev))
+        gains.append(sw["final_height"][-1] - sw["final_height"][0])
+    # SEVERITY_ORDER runs from none to complete, so the gain from
+    # treatment should rise along it.
+    assert all(b >= a - 1e-9 for a, b in zip(gains, gains[1:])), gains
 
 
 # =====================================================================
