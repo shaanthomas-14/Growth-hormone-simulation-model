@@ -338,7 +338,7 @@ def make_plots(real, untreated, static, heights_dyn, grid_stop, grid_final):
                   xytext=(6, 0), textcoords="offset points", va="center")
     ax_w.set_xlabel("age (years)")
     ax_w.set_ylabel("body weight (kg)")
-    ax_w.set_title("Weight follows height: W = W0 (H/H0)³",
+    ax_w.set_title(f"Weight follows height: W = W0 (H/H0)^{P.WEIGHT_HEIGHT_EXPONENT:g}",
                    loc="left", fontsize=11, pad=10)
 
     # --- the dose tracking weight -------------------------------------
@@ -401,7 +401,7 @@ def make_plots(real, untreated, static, heights_dyn, grid_stop, grid_final):
 
     fig.suptitle("Stage 4 - body weight grows with the child, and the dose "
                  "follows it\nSubject: a GH-deficient 11-year-old boy. "
-                 "Experimental curiosity, all parameters ASSUMED. "
+                 "Experimental curiosity, hormone half ASSUMED. "
                  "Not medical advice.",
                  fontsize=11, color=TEXT_SECONDARY, y=0.995)
     fig.tight_layout(rect=(0, 0, 0.97, 0.93))

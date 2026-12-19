@@ -241,19 +241,18 @@ def make_plots(scenarios, benchmark, alpha_results):
     # --- panel 3: final height vs dose, for the three alphas ---------
     # This is the panel that answers "does extra hormone ever LOWER final
     # height?" - a line that turns downward would mean yes.
-    # alpha = 0 and alpha = 0.010 land within half a cm of each other, so
-    # their end-labels are nudged apart by hand.
-    alpha_styles = [(P.ALPHA_ZERO, f"alpha = {P.ALPHA_ZERO:g}", "#257de0", 9),
-                    (P.ALPHA_MEDIUM, f"alpha = {P.ALPHA_MEDIUM:g}", "#f47230", -9),
-                    (P.ALPHA_HIGH, f"alpha = {P.ALPHA_HIGH:g}", "#00b894", 0)]
-    for a, lab, colour, y_nudge in alpha_styles:
+    # A legend, not end-labels: alpha = 0 and ALPHA_MEDIUM finish about a
+    # millimetre apart, which is far less than the height of the text, so
+    # end-labels would print on top of each other.
+    alpha_styles = [(P.ALPHA_ZERO, f"alpha = {P.ALPHA_ZERO:g}", "#257de0"),
+                    (P.ALPHA_MEDIUM, f"alpha = {P.ALPHA_MEDIUM:g}", "#f47230"),
+                    (P.ALPHA_HIGH, f"alpha = {P.ALPHA_HIGH:g}", "#00b894")]
+    for a, lab, colour in alpha_styles:
         hs = [alpha_results[(m, a)]["final_height"] for m in DOSE_MULTIPLIERS]
         ax_i.plot(DOSE_MULTIPLIERS, hs, color=colour,
-                  marker="o", markersize=5)
-        ax_i.annotate(lab, color=colour, fontsize=9, fontweight="bold",
-                      xy=(DOSE_MULTIPLIERS[-1], hs[-1]),
-                      xytext=(8, y_nudge), textcoords="offset points",
-                      va="center")
+                  marker="o", markersize=5, label=lab)
+    ax_i.legend(loc="lower right", frameon=False, fontsize=9,
+                handlelength=1.6, borderaxespad=1.2)
     ax_i.axhline(benchmark["final_height"], color=BENCHMARK, linewidth=1.5,
                  linestyle="--")
     ax_i.annotate("benchmark adult height", color=BENCHMARK, fontsize=9,
@@ -262,7 +261,7 @@ def make_plots(scenarios, benchmark, alpha_results):
     ax_i.set_title("Final height vs dose - a preview of Stage 3",
                    loc="left", fontsize=12, pad=10)
     ax_i.set_ylabel("final height (cm)")
-    ax_i.set_xlabel("dose (multiples of the ASSUMED base mg/kg/day)")
+    ax_i.set_xlabel("dose (multiples of the 1x replacement dose)")
     ax_i.set_xticks(DOSE_MULTIPLIERS)
 
     for ax in axes:
@@ -274,7 +273,7 @@ def make_plots(scenarios, benchmark, alpha_results):
 
     fig.suptitle("Stage 2 - growth speed and growth-plate closure\n"
                  "Subject: a GH-deficient 11-year-old boy. Experimental curiosity, "
-                 "all parameters ASSUMED. Not medical advice.",
+                 "the hormone half is entirely ASSUMED. Not medical advice.",
                  fontsize=11, color=TEXT_SECONDARY, y=0.996)
     fig.tight_layout(rect=(0, 0, 0.9, 0.955))
     fig.savefig("figures/stage2_growth.png", dpi=150)

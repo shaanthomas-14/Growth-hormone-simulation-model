@@ -237,8 +237,8 @@ def make_plots(runs, typical):
                    linewidth=1.2, linestyle=":")
     ax_igf.annotate(f"upper normal, {P.I_UPPER_NORMAL_NG_PER_ML:.0f} ng/mL\n"
                     f"(ASSUMED threshold)",
-                    xy=(7.0, P.I_UPPER_NORMAL_NG_PER_ML),
-                    xytext=(9.0, 120.0),
+                    xy=(5.0, P.I_UPPER_NORMAL_NG_PER_ML),
+                    xytext=(6.5, 108.0),
                     color="#ec4647", fontsize=9, va="center",
                     arrowprops=dict(arrowstyle="-", color="#ec4647",
                                     linewidth=0.8))
@@ -264,10 +264,14 @@ def make_plots(runs, typical):
                         xytext=(6, 0), textcoords="offset points",
                         color=SERIES[slot], fontsize=9, va="center",
                         fontweight="bold")
-    ax_igf.annotate("typical child,\nuntreated",
-                    xy=(N_DAYS, typical["I"][-1]),
-                    xytext=(6, 0), textcoords="offset points",
-                    color=TEXT_SECONDARY, fontsize=9, va="center")
+    # Labelled on the line rather than at the right edge: the benchmark
+    # settles at almost exactly the 2x trough, so an end-label would land
+    # on top of the "2x" one.
+    ax_igf.annotate("typical child, untreated (the benchmark)",
+                    xy=(23.0, typical["I"][-1]), xytext=(0, -13),
+                    textcoords="offset points",
+                    color=TEXT_SECONDARY, fontsize=9, ha="center",
+                    va="top")
 
     for ax in axes:
         ax.grid(axis="y", alpha=0.9)
@@ -280,7 +284,7 @@ def make_plots(runs, typical):
                    labelcolor=TEXT_PRIMARY)
 
     fig.suptitle("Stage 1 - GH dosing and the IGF-1 feedback loop\n"
-                 "Experimental curiosity. All parameters ASSUMED placeholders. "
+                 "Experimental curiosity. Every hormone parameter is ASSUMED. "
                  "Not medical advice.",
                  fontsize=11, color=TEXT_SECONDARY, y=0.995, ha="center")
     fig.tight_layout(rect=(0, 0, 0.94, 0.955))

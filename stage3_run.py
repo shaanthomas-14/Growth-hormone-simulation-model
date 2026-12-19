@@ -339,17 +339,18 @@ def make_plots(results, harm, igf, closure, clin_x):
 
     # --- panel 1: final height vs dose --------------------------------
     for slot, a in enumerate(ALPHAS):
-        ax_h.plot(DOSE_GRID, results[a], color=SERIES[slot])
+        # A legend, not end-labels: the alpha = 0 and alpha = ALPHA_MEDIUM
+        # curves finish 0.1 cm apart, which is less than the height of the
+        # text, so end-labels would sit on top of each other.
+        ax_h.plot(DOSE_GRID, results[a], color=SERIES[slot],
+                  label=f"alpha = {a:g}")
         d95 = stops_helping_dose(DOSE_GRID, results[a])
-        ax_h.annotate(f"alpha = {a:g}", color=SERIES[slot], fontsize=9,
-                      fontweight="bold",
-                      xy=(DOSE_GRID[-1], results[a][-1]),
-                      xytext=(6, [6, -6, 0][slot]),
-                      textcoords="offset points", va="center")
         if d95 is not None:
             ax_h.plot([d95], [np.interp(d95, DOSE_GRID, results[a])],
                       marker="o", markersize=7, color=SERIES[slot],
                       markeredgecolor="white", markeredgewidth=1.5)
+    ax_h.legend(loc="lower right", frameon=False, fontsize=9,
+                handlelength=1.6, borderaxespad=1.2)
     ax_h.set_ylabel("final adult height (cm)")
     ax_h.set_title("Final height vs dose - the curve flattens, it never turns down",
                    loc="left", fontsize=12, pad=10)
@@ -393,7 +394,7 @@ def make_plots(results, harm, igf, closure, clin_x):
 
     fig.suptitle("Stage 3 - does extra growth hormone ever stop helping?\n"
                  "Subject: a GH-deficient 11-year-old boy. Experimental "
-                 "curiosity, all parameters ASSUMED. Not medical advice.",
+                 "curiosity. The hormone half is entirely ASSUMED. Not medical advice.",
                  fontsize=11, color=TEXT_SECONDARY, y=0.997)
     fig.tight_layout(rect=(0, 0, 0.9, 0.95))
     fig.savefig("figures/stage3_dose_sweep.png", dpi=150)
