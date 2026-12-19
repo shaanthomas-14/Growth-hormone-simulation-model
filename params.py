@@ -19,9 +19,9 @@ Each parameter carries one of these tags:
                   calibrate.py and you get the same number back.
   FROM SOURCE  -> taken from a named, real source.
 
-Until Stage 5 there were ZERO "FROM SOURCE" parameters: I did not want
+Until the CDC fit (Stage 7) there were ZERO "FROM SOURCE" parameters: I did not want
 to invent citations, so everything was GIVEN, ASSUMED or CALIBRATED.
-Stage 5 changed that for the GROWTH half only. Seven constants are now
+That fit changed it for the GROWTH half only. Seven constants are now
 fitted to the CDC 2000 growth charts (see data/SOURCE.md): the six
 baseline-speed constants and WEIGHT_HEIGHT_EXPONENT, plus T_PUBERTY_YEARS
 which is half-fitted (real curve, my own cut-off on it).
@@ -35,7 +35,7 @@ The four CALIBRATED values are BASE_DOSE_MG_PER_KG_PER_DAY,
 KIN_NG_PER_ML_PER_DAY, ALPHA_MEDIUM and ALPHA_HIGH. If you change any
 ASSUMED constant that feeds them, re-run calibrate.py and copy the new
 values back here. If you change anything about the growth window, re-run
-stage5_fit.py FIRST, then calibrate.py.
+stage7_fit.py FIRST, then calibrate.py.
 
 
 UNITS USED THROUGHOUT
@@ -233,34 +233,57 @@ HILL_EXPONENT = 3.0
 # slower as they get older, and the slowdown is gradual, not sudden. The
 # second term is a bell-shaped bump for the pubertal growth spurt.
 
-# ALL SIX ARE "FROM SOURCE": fitted by stage5_fit.py to the median growth
-# velocity of boys in the CDC 2000 growth charts, over ages 11 to 19.
-# The raw data is in data/ and its provenance is in data/SOURCE.md.
-# The fit is very close: RMS gap 0.0143 cm/year, worst gap 0.0357.
+# EVERY VALUE BELOW IS "FROM SOURCE": fitted by stage7_fit.py to the
+# median growth velocity in the CDC 2000 growth charts, over ages 6 to
+# 19, SEPARATELY FOR EACH SEX. The raw data is in data/ and its
+# provenance is in data/SOURCE.md. Re-run stage7_fit.py to regenerate
+# these; do NOT hand-edit them.
 #
-# FROM SOURCE: CDC 2000 Growth Charts (NCHS), boys, stature-for-age.
-V_MAX_CM_PER_YEAR       = 5.6242   # FROM SOURCE
-AGE_DECLINE_MID_YEARS   = 15.6768  # FROM SOURCE
-DECLINE_WIDTH_YEARS     = 1.2155   # FROM SOURCE
-PUBERTY_AMP_CM_PER_YEAR = 4.6770   # FROM SOURCE
-PUBERTY_PEAK_AGE_YEARS  = 13.5122  # FROM SOURCE
-PUBERTY_WIDTH_YEARS     = 1.2124   # FROM SOURCE
+# Fit quality: RMS gap 0.058 cm/year for boys, 0.052 for girls, against
+# speeds of 5-9 cm/year.
 #
-# These were ASSUMED or CALIBRATED until Stage 5. Re-run stage5_fit.py to
-# regenerate them; do NOT hand-edit them without re-running it.
+# A VALIDITY SIGNAL WORTH KNOWING
+# -------------------------------
+# Nothing in the fit tells it that girls enter puberty earlier. The peak
+# age was free to land anywhere from 7 to 19 for both sexes. It came out
+# 1.75 years earlier for girls, which is about the real difference. That
+# was not built in, so it is evidence the fitted shape tracks something
+# real rather than absorbing noise.
 #
 # WHAT THIS CURVE IS, AND IS NOT
 # ------------------------------
-# It now reproduces the CDC MEDIAN BOY, and a median curve is not any
-# individual's curve. Boys have their growth spurts at different ages, so
-# averaging across them smears the peak out: the median curve peaks at
-# 7.9 cm/year, while an individual boy's peak is commonly quoted nearer
-# 9-10. The model therefore follows a population median, and will
-# understate how sharp one real boy's spurt is. This is explained at
-# length in data/SOURCE.md.
-#
-# MALE TIMINGS. If you ever model a girl, re-run stage5_fit.py against the
-# girls' rows of the CDC files (Sex = 2), which were dropped from data/.
+# It reproduces the CDC MEDIAN CHILD, and a median curve is not any
+# individual's curve. Children have their growth spurts at different
+# ages, so averaging across them smears the peak out: the median curve
+# peaks at 7.9 cm/year for boys, while an individual boy's peak is
+# commonly quoted nearer 9-10. The model therefore follows a population
+# median and will understate how sharp one real child's spurt is. This
+# is explained at length in data/SOURCE.md.
+
+GROWTH_CURVE = {
+    "male": dict(
+        v_max=8.9802, decline_mid=11.5088, decline_width=2.7033,
+        puberty_amp=6.5403, puberty_peak=13.5844, puberty_width=1.4029,
+        t_puberty=18.3, weight_exponent=2.8426,
+    ),
+    "female": dict(
+        v_max=10.5119, decline_mid=9.4601, decline_width=2.3402,
+        puberty_amp=5.9349, puberty_peak=11.8447, puberty_width=1.1910,
+        t_puberty=16.0, weight_exponent=2.9457,
+    ),
+}
+
+# The module-level names below are the MALE entries of that table, kept
+# so the Stage 1-4 scripts and the tests - all written around a single
+# boy - go on working untouched. Anything that needs to vary per person
+# should read GROWTH_CURVE through a Subject instead (see subject.py).
+_M = GROWTH_CURVE["male"]
+V_MAX_CM_PER_YEAR       = _M["v_max"]           # FROM SOURCE
+AGE_DECLINE_MID_YEARS   = _M["decline_mid"]     # FROM SOURCE
+DECLINE_WIDTH_YEARS     = _M["decline_width"]   # FROM SOURCE
+PUBERTY_AMP_CM_PER_YEAR = _M["puberty_amp"]     # FROM SOURCE
+PUBERTY_PEAK_AGE_YEARS  = _M["puberty_peak"]    # FROM SOURCE
+PUBERTY_WIDTH_YEARS     = _M["puberty_width"]   # FROM SOURCE
 
 
 # ---------------------------------------------------------------------
@@ -299,8 +322,8 @@ ALPHA_PER_CM = 0.0   # ASSUMED: the live value of the dial. Default off.
 # alpha = 0 means the hypothesis is switched off entirely.
 
 ALPHA_ZERO   = 0.0     # ASSUMED: the control case, the dial switched off.     # hypothesis off: the timer always closes the plates
-ALPHA_MEDIUM = 0.00378 # CALIBRATED: the exact tipping point, from calibrate.py.
-ALPHA_HIGH   = 0.00756 # CALIBRATED: twice the tipping point.
+ALPHA_MEDIUM = 0.00379 # CALIBRATED: the exact tipping point, from calibrate.py.
+ALPHA_HIGH   = 0.00757 # CALIBRATED: twice the tipping point.
 #
 # Why these values: the benchmark child grows about 30 cm between age 10
 # and 16. Over those 6 years the steady drain uses 0.12 * 6 = 0.72 of the
@@ -310,12 +333,12 @@ ALPHA_HIGH   = 0.00756 # CALIBRATED: twice the tipping point.
 # ALPHA_MEDIUM sits right at that tipping point on purpose, so the sweep
 # in Stage 3 straddles it.
 
-T_PUBERTY_YEARS = 18.3
+T_PUBERTY_YEARS = _M["t_puberty"]
 # HALF FROM SOURCE. The age at which the puberty timer closes the plates.
-# Read off the CDC median male velocity curve by stage5_fit.py as the age
+# Read off the CDC median male velocity curve by stage7_fit.py as the age
 # that curve falls below 0.5 cm/year. The curve is real data; the
 # 0.5 cm/year cut-off for "effectively stopped" is my judgement call, so
-# this is not a pure measurement. Was 17.5 (ASSUMED) before Stage 5.
+# this is not a pure measurement. Was 17.5 (ASSUMED) before the CDC fit.
 
 BETA_PUBERTY_ACCEL = 0.0   # ASSUMED: the live value of the dial. Default off.
 # THE OPTIONAL SECOND DIAL, default OFF as requested.
@@ -333,15 +356,15 @@ BETA_PUBERTY_ACCEL = 0.0   # ASSUMED: the live value of the dial. Default off.
 # 5. BODY WEIGHT AS THE CHILD GROWS  (Stage 4 only)
 # ---------------------------------------------------------------------
 
-WEIGHT_HEIGHT_EXPONENT = 2.9352
-# FROM SOURCE: fitted by stage5_fit.py to CDC median weight against CDC
-# median height for boys aged 11-19 (RMS 1.59 kg). See data/SOURCE.md.
+WEIGHT_HEIGHT_EXPONENT = _M["weight_exponent"]
+# FROM SOURCE: fitted by stage7_fit.py to CDC median weight against CDC
+# median height, per sex, ages 6-19 (RMS 1.4 kg). See data/SOURCE.md.
 #
-# Worth noting: this was ASSUMED to be exactly 3.0 before Stage 5, from
+# Worth noting: this was ASSUMED to be exactly 3.0 before the CDC fit, from
 # geometric similarity - weight is volume-like, height is a length, so a
 # child keeping the same body shape gains weight as the cube of height.
-# The real data says 2.935. The reasoning was sound and the data agrees
-# with it to within 2%.
+# The real data says 2.84 for boys and 2.95 for girls. The reasoning
+# was sound and the data agrees with it to within a few percent.
 #     W(t) = W0 * (H(t) / H0) ** WEIGHT_HEIGHT_EXPONENT
 # Weight is volume-like and height is a length, so a child who kept the
 # same body shape while growing would gain weight as the CUBE of height.

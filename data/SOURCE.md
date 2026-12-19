@@ -11,6 +11,8 @@ self-consistent. Parameters fitted to the files here are the only ones tagged
 |---|---|
 | `cdc_statage_male.csv` | CDC stature-for-age percentile data, boys, 2–20 years |
 | `cdc_wtage_male.csv` | CDC weight-for-age percentile data, boys, 2–20 years |
+| `cdc_statage_female.csv` | CDC stature-for-age percentile data, girls, 2–20 years |
+| `cdc_wtage_female.csv` | CDC weight-for-age percentile data, girls, 2–20 years |
 
 ## Provenance
 
@@ -20,8 +22,8 @@ self-consistent. Parameters fitted to the files here are the only ones tagged
   - `https://www.cdc.gov/growthcharts/data/zscore/statage.csv`
   - `https://www.cdc.gov/growthcharts/data/zscore/wtage.csv`
 - **Downloaded on:** 2026-12-19
-- **Modification:** the only change is that rows for `Sex = 2` (girls) were
-  dropped, since this project models a boy. Nothing else was touched — no
+- **Modification:** the only change is that each download was split by the
+  `Sex` column into a boys' file and a girls' file. Nothing else was touched — no
   rounding, no interpolation, no re-derivation. The columns are exactly as
   CDC publishes them.
 - **Rights:** published by a US federal government agency and, as a US
@@ -31,7 +33,7 @@ self-consistent. Parameters fitted to the files here are the only ones tagged
 ## What the columns mean
 
 ```
-Sex      1 = male, 2 = female  (only 1 is kept here)
+Sex      1 = male, 2 = female  (each file holds one value)
 Agemos   age in MONTHS, in half-month steps from 24 to 240
 L, M, S  the LMS parameters that define the whole distribution at that age
 P3 … P97 the percentile values themselves, in cm (stature) or kg (weight)
@@ -56,5 +58,5 @@ spurt smears the peak out, so the **median curve's peak velocity
 So a model fitted to this data is a faithful model of **the median boy's
 curve**, not of any particular boy's. The fitted peak velocity being lower
 than the value I originally assumed is not a correction of an error — the two
-numbers measure different things. `stage5_fit.py` says this where it reports
+numbers measure different things. `stage7_fit.py` says this where it reports
 the fit, and the README repeats it.

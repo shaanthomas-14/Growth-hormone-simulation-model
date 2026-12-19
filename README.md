@@ -94,7 +94,7 @@ Each stage prints a results table and its own checks, and writes a figure into
 | `pk_igf.py` | The **fast** model: GH pharmacokinetics, IGF-1, the RK4 integrator |
 | `growth.py` | The **slow** model: growth speed, the fuel tank, the puberty timer, growing weight |
 | `calibrate.py` | Solves the constants that are only meaningful inside the model |
-| `stage5_fit.py` | Fits the constants that real data *can* pin down, to the CDC charts |
+| `stage7_fit.py` | Fits the constants that real data *can* pin down, to the CDC charts |
 | `sensitivity.py` | Re-runs the harm metric at 250 / 300 / 400 ng/mL to show what rests on that choice |
 | `test_model.py` | All 29 correctness checks, runnable on their own |
 | `run_all.py` | Runs the tests then every stage in order |
@@ -191,7 +191,7 @@ number I made up.**
 
 Two scripts fix constants, and they deliberately do different jobs:
 
-- **`stage5_fit.py`** fits the constants real data *can* pin down — the six
+- **`stage7_fit.py`** fits the constants real data *can* pin down — the six
   baseline-speed constants, the weight–height exponent, and the age growth
   stops — by least squares against the CDC median boy.
 - **`calibrate.py`** solves the constants that are only meaningful relative to
@@ -202,7 +202,7 @@ Two scripts fix constants, and they deliberately do different jobs:
   - `ALPHA_MEDIUM` — bisection for the exact tipping point where the tank
     empties at the instant the timer would have fired. `ALPHA_HIGH` is twice it.
 
-Order matters: `stage5_fit.py` first, then `calibrate.py`.
+Order matters: `stage7_fit.py` first, then `calibrate.py`.
 
 ### An honest discrepancy worth knowing about
 

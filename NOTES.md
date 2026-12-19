@@ -141,7 +141,7 @@ Nothing is left broken. These went wrong on the way:
 |---|---|
 | Redefined 1× as the **replacement dose** (0.01048 mg/kg/day) | The old 0.03 drove IGF-1 to 277 against a benchmark of 203, which is why even 1× looked harmful and treated kids finished *taller* than the benchmark. Both symptoms of a wrong reference point. |
 | Did **not** raise the harm threshold | Recalibrating the dose fixed the mismatch on its own; raising the threshold too would have double-counted it and hidden real harm. You then asked for the sensitivity check instead, which is now in `sensitivity.py`. |
-| Split the fitting between two scripts | `stage5_fit.py` fits what real data can pin down; `calibrate.py` solves what's only meaningful inside the model. Mixing them would have let a model-internal choice masquerade as data. |
+| Split the fitting between two scripts | `stage7_fit.py` fits what real data can pin down; `calibrate.py` solves what's only meaningful inside the model. Mixing them would have let a model-internal choice masquerade as data. |
 | Fitted only the **growth** half in Stage 5 | Growth charts say nothing about how much IGF-1 a GH dose produces. Fitting the hormone half to them would have been inventing a citation. |
 | Solved for constants instead of hand-tuning | You asked me not to tune numbers to force a result. Solving them from stated targets makes the choice auditable and reproducible. |
 | **Stacked panels** instead of one chart with two y-axes | You asked for final height and harm "on the same chart". Two y-axes can be slid around until the curves cross wherever you like, inventing a relationship. Stacked panels on a shared x-axis read the same way without that. Tell me if you specifically wanted dual axes. |
@@ -189,7 +189,7 @@ consequential limitation in the project; listed first in the README.
 `README.md` reads top-to-bottom as a write-up: question, short answer, model,
 honesty about parameters, results, limitations. The two figures for a slide are
 `stage3_dose_sweep.png` (saturation plus harm) and `stage3_beta.png` (the only
-chart where extra hormone actively costs height). `stage5_fit.png` is the one
+chart where extra hormone actively costs height). `stage7_fit.png` is the one
 that shows the model touching real data, and `sensitivity.png` is the one that
 shows the project checking its own assumptions.
 

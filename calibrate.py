@@ -27,16 +27,16 @@ WHAT IT SOLVES FOR
 IT NO LONGER SOLVES THE GROWTH CURVE
 ------------------------------------
 V_MAX and PUBERTY_AMP used to be solved here, against targets I had made
-up. Since Stage 5 they are FITTED TO REAL CDC DATA by stage5_fit.py, so
+up. Since the CDC fit (Stage 7) they are FITTED TO REAL CDC DATA by stage7_fit.py, so
 solving them here would throw that away. The division of labour is now:
 
-    stage5_fit.py   constants that real data can pin down
+    stage7_fit.py   constants that real data can pin down
     calibrate.py    constants that only make sense relative to the
                     model's own internals, like "the dose that
                     normalises IGF-1" or "the alpha at the tipping
                     point". No dataset can supply those.
 
-RUN ORDER after changing anything: stage5_fit.py first, then copy its
+RUN ORDER after changing anything: stage7_fit.py first, then copy its
 values into params.py, then this, then copy these values in too.
 """
 
