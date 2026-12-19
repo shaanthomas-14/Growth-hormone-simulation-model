@@ -5,29 +5,38 @@ of what I decided on my own and why, so you can overrule any of it quickly.
 
 ---
 
-## ❓ QUESTION FOR YOU — the one thing I still need you to decide
+## ✅ The open question is answered
 
-**On the adjustment card you selected all four options, but two of them
-conflict, and I had to pick one. I picked "recalibrate the base dose" and
-deliberately did NOT raise the harm threshold. Was that right?**
+**You asked for the sensitivity check instead of raising the harm threshold.**
+Done — `sensitivity.py` re-runs the harm metric at 250 / 300 / 400 ng/mL. So
+the threshold stays at 300, but nothing now rests on that choice unexamined.
 
-Here's why I chose that way:
+What it found:
 
-- The two were framed as alternatives ("raise the harm threshold **instead**").
-  Doing both would have double-counted the same problem.
-- Recalibrating the dose fixed the mismatch **on its own**. The old 1× scored
-  harm 0.30; the new 1× scores **0.00**, and 4× scores 0.57. So 300 ng/mL now
-  discriminates usefully between doses, which is all we needed from it.
-- Raising the threshold as well would have pushed real harm out of view. The
-  threshold should be set by what counts as "above normal range", not reverse-
-  engineered to make a chosen dose look safe.
+- **The threshold cannot touch the height side of the answer.** It appears
+  nowhere in the model except the scorecard, so final height, "benefit stops at
+  3×" and the α result are bit-for-bit identical at every threshold. There's a
+  test enforcing that, so it can't quietly stop being true.
+- **The replacement dose is free at all three thresholds**, so "1× costs
+  nothing" isn't an artefact of picking 300.
+- **But where harm begins moves by a factor of 2.1** — 1.12× at 250 against
+  2.38× at 300. Every sentence of the form "harm starts at N×" now carries its
+  threshold in the README.
+- **The best find: the model's maximum IGF-1 is 391 ng/mL**, at any dose up to
+  10× and any moment of the day. So a 400 threshold can never be crossed — the
+  metric isn't conservative there, it's identically zero and measures nothing.
+  That's a hard ceiling on how high the threshold can go before it stops being
+  a metric, and it's set by the hormone half (`EC50`), not by the threshold.
 
-**If you want it raised anyway it's a one-line change in `params.py`
-(`I_UPPER_NORMAL_NG_PER_ML`).** I'd suggest instead running a sensitivity check
-at 250 / 300 / 400 and reporting all three — that shows how much the conclusion
-depends on the threshold without me picking a flattering number. Say the word.
+This was the right call over just raising the threshold: raising it to 400
+would have silently produced "no harm at any dose", which reads like a finding
+and is actually a broken instrument.
 
-Everything else I decided myself and documented below.
+**Net: the height side of this project is solid, the harm side is soft.** Same
+culprit as everything else — the hormone half, where every constant is still
+assumed.
+
+No open questions for you right now.
 
 ---
 
@@ -131,7 +140,7 @@ Nothing is left broken. These went wrong on the way:
 | Decision | Why |
 |---|---|
 | Redefined 1× as the **replacement dose** (0.01048 mg/kg/day) | The old 0.03 drove IGF-1 to 277 against a benchmark of 203, which is why even 1× looked harmful and treated kids finished *taller* than the benchmark. Both symptoms of a wrong reference point. |
-| Did **not** raise the harm threshold | See the question at the top. |
+| Did **not** raise the harm threshold | Recalibrating the dose fixed the mismatch on its own; raising the threshold too would have double-counted it and hidden real harm. You then asked for the sensitivity check instead, which is now in `sensitivity.py`. |
 | Split the fitting between two scripts | `stage5_fit.py` fits what real data can pin down; `calibrate.py` solves what's only meaningful inside the model. Mixing them would have let a model-internal choice masquerade as data. |
 | Fitted only the **growth** half in Stage 5 | Growth charts say nothing about how much IGF-1 a GH dose produces. Fitting the hormone half to them would have been inventing a citation. |
 | Solved for constants instead of hand-tuning | You asked me not to tune numbers to force a result. Solving them from stated targets makes the choice auditable and reproducible. |
@@ -165,14 +174,13 @@ consequential limitation in the project; listed first in the README.
 
 ## 🚀 Where to pick it up
 
-1. **Answer the question at the top** (harm threshold). One line either way.
-2. **Look at `figures/stage3_dose_sweep.png` and `figures/stage3_beta.png`** —
+1. **Look at `figures/stage3_dose_sweep.png` and `figures/stage3_beta.png`** —
    that's the research question answered, and β is the figure worth showing
    someone.
-3. **The highest-value next step is a real IGF-1-versus-GH-dose relationship**,
+2. **The highest-value next step is a real IGF-1-versus-GH-dose relationship**,
    because that's the one number that would settle both `EC50` and the dose
    discrepancy. It's a literature search, not a coding problem.
-4. **Swap in any real numbers you find.** `grep ASSUMED params.py` lists
+3. **Swap in any real numbers you find.** `grep ASSUMED params.py` lists
    everything still made up. Change one, re-run `python3 calibrate.py`, copy
    the values back, re-run `python3 test_model.py`.
 
@@ -182,8 +190,10 @@ consequential limitation in the project; listed first in the README.
 honesty about parameters, results, limitations. The two figures for a slide are
 `stage3_dose_sweep.png` (saturation plus harm) and `stage3_beta.png` (the only
 chart where extra hormone actively costs height). `stage5_fit.png` is the one
-that shows the model touching real data.
+that shows the model touching real data, and `sensitivity.png` is the one that
+shows the project checking its own assumptions.
 
 ---
 
-*Last full run: 27/27 tests pass, all five stages pass their own checks.*
+*Last full run: 29/29 tests pass, all five stages plus the sensitivity
+check pass their own checks.*

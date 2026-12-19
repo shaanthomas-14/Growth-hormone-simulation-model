@@ -253,6 +253,34 @@ def test_harm_does_not_depend_on_alpha():
     assert abs(c["harm"] - cycle(4)["harm"]) < 1e-12
 
 
+@test
+def test_lower_threshold_never_scores_less_harm():
+    """a lower harm threshold is always crossed at least as often"""
+    c = cycle(4)["I_cycle"]
+    vals = [M.fraction_time_above(c, t) for t in (400.0, 300.0, 250.0, 200.0)]
+    assert all(b >= a - 1e-12 for a, b in zip(vals, vals[1:])), vals
+
+
+@test
+def test_harm_threshold_cannot_affect_height():
+    """the harm threshold is a scorecard, so it must not change growth"""
+    # If the threshold ever leaked into the growth model, every result in
+    # the project would depend on a number chosen purely for reporting.
+    # sensitivity.py relies on this being true; this test enforces it.
+    c = cycle(4)
+    saved = P.I_UPPER_NORMAL_NG_PER_ML
+    try:
+        P.I_UPPER_NORMAL_NG_PER_ML = 250.0
+        low = G.simulate_growth(c["I_cycle"], c["I_mean"],
+                                alpha=P.ALPHA_MEDIUM)["final_height"]
+        P.I_UPPER_NORMAL_NG_PER_ML = 400.0
+        high = G.simulate_growth(c["I_cycle"], c["I_mean"],
+                                 alpha=P.ALPHA_MEDIUM)["final_height"]
+    finally:
+        P.I_UPPER_NORMAL_NG_PER_ML = saved
+    assert low == high, (low, high)
+
+
 # =====================================================================
 # Stage 4 - growing weight
 # =====================================================================

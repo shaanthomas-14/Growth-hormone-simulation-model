@@ -27,8 +27,8 @@ In this model, for this child, with the plate-burning dial off:
 |---|---|
 | Treatment is overwhelmingly worth it | 0× → 1× is worth **+29.3 cm** of adult height |
 | Benefit is essentially exhausted by | **≈ 3×** the replacement dose |
-| Harm begins at | **≈ 2.5×**, and is total by 8× |
-| A free window exists from | **1× to 2.5×** — buys height at no cost by this metric |
+| Harm begins at | **≈ 2.4×**, and is total by 8× — *at the assumed 300 ng/mL threshold* |
+| A free window exists from | **1× to 2.4×** — buys height at no cost by this metric |
 | Does extra hormone ever make him **shorter**? | **No** — unless the β dial is switched on |
 
 The last row is the most interesting result, and it is explained below: the
@@ -59,7 +59,7 @@ Stage 5 (the curve fitting); everything else runs without it:
 pip3 install numpy matplotlib scipy
 ```
 
-Everything, end to end (~3 minutes):
+Everything, end to end (~4 minutes):
 
 ```bash
 python3 run_all.py
@@ -71,7 +71,7 @@ Everything except the two slow stages (~1 minute):
 python3 run_all.py --quick
 ```
 
-Just the tests (~35 seconds):
+Just the tests (~50 seconds):
 
 ```bash
 python3 test_model.py
@@ -95,7 +95,8 @@ Each stage prints a results table and its own checks, and writes a figure into
 | `growth.py` | The **slow** model: growth speed, the fuel tank, the puberty timer, growing weight |
 | `calibrate.py` | Solves the constants that are only meaningful inside the model |
 | `stage5_fit.py` | Fits the constants that real data *can* pin down, to the CDC charts |
-| `test_model.py` | All 27 correctness checks, runnable on their own |
+| `sensitivity.py` | Re-runs the harm metric at 250 / 300 / 400 ng/mL to show what rests on that choice |
+| `test_model.py` | All 29 correctness checks, runnable on their own |
 | `run_all.py` | Runs the tests then every stage in order |
 | `stage1_run.py` … `stage4_run.py` | One stage each: results, checks, figures |
 | `data/` | The CDC growth-chart CSVs, with `SOURCE.md` recording where they came from |
@@ -357,6 +358,45 @@ few millimetres, and the answer to the central question did not move at all.
 
 ---
 
+## How much rests on the harm threshold?
+
+The harm metric is "the fraction of the day IGF-1 spends above normal", and
+"normal" is `I_UPPER_NORMAL_NG_PER_ML = 300`, a number I chose. `sensitivity.py`
+re-runs the sweep at 250, 300 and 400 ng/mL to show what that choice is worth.
+
+**First, what the threshold cannot touch.** It appears nowhere in the
+pharmacokinetics, the IGF-1 loop, growth speed, the fuel tank or the puberty
+timer — only in the scorecard. So final height at every dose, "benefit stops at
+3×", and the central result about α are all *identical* at every threshold.
+There is a test that enforces this.
+
+| Threshold | Harm starts | Harm = 0.5 | Harm = 1.0 | Free window |
+|---|---|---|---|---|
+| 250 ng/mL | 1.12× | 1.88× | 4.12× | 1× to 1.12× |
+| **300 ng/mL** (current) | **2.38×** | **3.62×** | **8.12×** | **1× to 2.38×** |
+| 400 ng/mL | never | never | never | — |
+
+**The replacement dose is free at all three**, so "1× costs nothing" is not an
+artefact of picking 300.
+
+**But where harm *begins* moves by a factor of 2.1** — 1.12× at 250 against
+2.38× at 300. So "harm begins at about 2.4×" is a statement about the 300 ng/mL
+threshold, not about the child, and it has to be quoted with its threshold.
+
+**The most useful thing the sweep turned up:** the highest IGF-1 this model
+ever produces, at any dose up to 10× and any moment of the day, is **391
+ng/mL**. A threshold of 400 can therefore never be crossed — the metric isn't
+merely conservative there, it is identically zero and measures nothing. That
+puts a hard ceiling on how high the threshold can sensibly go, and the ceiling
+is a property of the hormone half of the model (`EC50` above all), not of the
+threshold.
+
+**Net: the height side of the answer is solid and the harm side is soft.** That
+asymmetry points at the same culprit as everything else here — the half of the
+model with no data in it.
+
+---
+
 ## Known simplifications
 
 These are deliberate, and they bound what the model can be asked:
@@ -383,11 +423,13 @@ These are deliberate, and they bound what the model can be asked:
    Stage 5 figure as the one place a single power law cannot match the curve.
 9. **Stages 1–3 freeze body weight** at W0. Stage 4 is the one that does not.
 10. **The harm metric is crude**: the fraction of time IGF-1 spends above an
-    assumed upper-normal threshold. It counts exposure, not consequences.
+    assumed upper-normal threshold. It counts exposure, not consequences, and
+    the threshold is a number I chose — see the sensitivity section above for
+    exactly how much that choice is worth.
 
 ## Tests
 
-`python3 test_model.py` runs 27 checks covering: no negative hormone levels,
+`python3 test_model.py` runs 29 checks covering: no negative hormone levels,
 the loop reaching steady state, weight-dilution scaling, monotonicity of IGF-1
 and harm in dose, height never decreasing, the plates never closing after the
 timer, the fuel-tank identity, α never producing a downturn, β producing one,
