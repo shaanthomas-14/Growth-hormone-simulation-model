@@ -370,8 +370,8 @@ WEIGHT_HEIGHT_EXPONENT = _M["weight_exponent"]
 # same body shape while growing would gain weight as the CUBE of height.
 # An exponent of 2 would hold BMI constant, which is wrong - real BMI
 # rises through childhood, which requires an exponent above 2. For this
-# child, the fitted n = 2.9352 takes BMI from 16.4 at 132 cm to about
-# 20.1 at 164 cm.
+# child, the fitted n = 2.8426 takes BMI from 16.4 at 132 cm to about
+# 19.7 at 164 cm.
 #
 # Stages 1-3 ignore this entirely and hold weight at W0.
 

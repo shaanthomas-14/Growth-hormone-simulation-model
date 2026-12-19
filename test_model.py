@@ -25,6 +25,7 @@ import numpy as np
 import params as P
 import subject as S
 import simulation as SIM
+import sweetspot as SS
 import pk_igf as M
 import growth as G
 
@@ -450,6 +451,135 @@ def test_the_whole_sweep_is_fast_enough_for_a_slider():
     G.simulate_growth_batch(f, b["I_mean"])
     elapsed = time.perf_counter() - t0
     assert elapsed < 2.5, f"sweep took {elapsed:.2f}s"
+
+
+# =====================================================================
+# sweetspot.py - Stage 6
+# =====================================================================
+
+@test
+def test_nothing_anywhere_calls_a_dose_recommended():
+    """no file describes any dose as recommended or prescribed"""
+    # An explicit requirement, and exactly the kind that rots silently
+    # as wording gets edited. Enforced mechanically rather than trusted.
+    import glob, os, re
+    # Assembled from fragments on purpose: spelled out in one piece,
+    # the pattern would match its own source and fail this test.
+    rec, pre, dose = "recommend", "prescri", "dose"
+    banned = re.compile(
+        rf"{rec}ed {dose}|{rec}(?:s|ed)? a {dose}|{pre}bed {dose}"
+        rf"|{pre}ption|{dose} {rec}ation|{dose}ing {rec}ation", re.I)
+    allowed_negations = re.compile(
+        r"(not|never|no|nor|refuses|without|neither)[^.\n]{0,80}?"
+        r"(recommend|prescri)", re.I)
+    offenders = []
+    here = os.path.dirname(os.path.abspath(__file__))
+    for path in glob.glob(os.path.join(here, "*.py")) + \
+            glob.glob(os.path.join(here, "*.md")):
+        for n_, line in enumerate(open(path, encoding="utf-8"), 1):
+            if banned.search(line) and not allowed_negations.search(line):
+                offenders.append(f"{os.path.basename(path)}:{n_}: "
+                                 f"{line.strip()[:90]}")
+    assert not offenders, "\n  " + "\n  ".join(offenders)
+
+
+@test
+def test_the_igf1_limit_is_anchored_on_the_projects_threshold():
+    """the assumed IGF-1 limit matches the old flat one at the anchor"""
+    v = SS.igf1_upper_normal(P.AGE0_YEARS, P.SEX)
+    assert abs(v - P.I_UPPER_NORMAL_NG_PER_ML) < 1e-6, v
+
+
+@test
+def test_the_igf1_limit_peaks_around_puberty_and_earlier_for_girls():
+    """the assumed IGF-1 limit has the shape it claims to have"""
+    ages = np.linspace(6.0, 19.0, 200)
+    for sex in ("male", "female"):
+        vals = SS.igf1_upper_normal(ages, sex)
+        peak_age = ages[int(np.argmax(vals))]
+        assert vals[0] < vals.max() and vals[-1] < vals.max()
+        assert 10.0 < peak_age < 17.0, (sex, peak_age)
+    m = ages[int(np.argmax(SS.igf1_upper_normal(ages, "male")))]
+    f = ages[int(np.argmax(SS.igf1_upper_normal(ages, "female")))]
+    assert f < m, (f, m)
+
+
+@test
+def test_sweet_spot_reports_which_rule_fired():
+    """the sweet spot always says which of the two rules produced it"""
+    for sex in ("male", "female"):
+        for age in (7.0, 11.0, 14.0, 16.0):
+            subj = S.Subject(age_years=age, sex=sex)
+            s = SS.sweet_spot(SIM.run_sweep(subj), subj)
+            assert s["rule"] in ("height", "igf1", None), s["rule"]
+            assert isinstance(s["why"], str) and len(s["why"]) > 20
+            if s["rule"] is not None:
+                assert s["dose"] is not None
+
+
+@test
+def test_sweet_spot_takes_whichever_rule_comes_first():
+    """when both rules fire, the smaller dose is the one reported"""
+    seen = set()
+    for sex in ("male", "female"):
+        for age in (7.0, 9.0, 11.0, 14.0, 16.0):
+            subj = S.Subject(age_years=age, sex=sex)
+            s = SS.sweet_spot(SIM.run_sweep(subj), subj)
+            a, b = s["dose_height_rule"], s["dose_igf1_rule"]
+            seen.add(s["rule"])
+            if a is not None and b is not None:
+                assert abs(s["dose"] - min(a, b)) < 1e-12, (a, b, s["dose"])
+            elif a is None and b is not None:
+                assert s["dose"] == b
+            elif b is None and a is not None:
+                assert s["dose"] == a
+    # Both branches must actually occur somewhere in that range, or the
+    # "whichever comes first" logic is untested in one direction.
+    assert {"height", "igf1"} <= seen, seen
+
+
+@test
+def test_a_lower_igf1_limit_never_pushes_the_sweet_spot_higher():
+    """tightening the IGF-1 rule can only move the sweet spot down"""
+    subj = S.Subject(age_years=9.0)
+    sweep = SIM.run_sweep(subj)
+    saved = P.I_UPPER_NORMAL_NG_PER_ML
+    doses = []
+    try:
+        for limit in (400.0, 300.0, 200.0, 150.0):
+            P.I_UPPER_NORMAL_NG_PER_ML = limit
+            doses.append(SS.sweet_spot(sweep, subj)["dose"])
+    finally:
+        P.I_UPPER_NORMAL_NG_PER_ML = saved
+    clean = [d for d in doses if d is not None]
+    assert all(b <= a + 1e-12 for a, b in zip(clean, clean[1:])), doses
+
+
+@test
+def test_a_stricter_height_rule_never_pushes_the_sweet_spot_higher():
+    """demanding more height per 10% dose can only move it down"""
+    subj = S.DEFAULT
+    sweep = SIM.run_sweep(subj)
+    doses = [SS.sweet_spot(sweep, subj, height_gain_cm=g)["dose"]
+             for g in (0.05, 0.1, 0.25, 0.5, 1.0)]
+    clean = [d for d in doses if d is not None]
+    assert all(b <= a + 1e-12 for a, b in zip(clean, clean[1:])), doses
+
+
+@test
+def test_sweet_spot_survives_a_rule_that_never_fires():
+    """an unreachable IGF-1 limit degrades gracefully, not into a crash"""
+    subj = S.DEFAULT
+    sweep = SIM.run_sweep(subj)
+    saved = P.I_UPPER_NORMAL_NG_PER_ML
+    try:
+        P.I_UPPER_NORMAL_NG_PER_ML = 100000.0
+        s = SS.sweet_spot(sweep, subj)
+    finally:
+        P.I_UPPER_NORMAL_NG_PER_ML = saved
+    assert s["dose_igf1_rule"] is None
+    assert s["rule"] == "height" and s["dose"] is not None
+    assert "never" in s["why"].lower()
 
 
 # =====================================================================

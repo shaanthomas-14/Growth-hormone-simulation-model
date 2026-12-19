@@ -2,6 +2,10 @@
 
 Python simulation of growth hormone treatment for a child of a given body weight and height, mainly for GH deficiency. Models weight-based dosing, the GH–IGF-1 feedback loop, growth speed, and growth plate closure to explore at what dose extra hormone stops adding height and starts causing harm. Experimental curiosity, not medical advice.
 
+The front end is a small **Streamlit app**: type in a child, drag a dose slider,
+and four charts redraw live. Everything underneath also runs from the command
+line, one stage at a time.
+
 ---
 
 ## ⚠️ Disclaimer
@@ -39,6 +43,12 @@ hormone harmful, no matter how its strength is tuned.
 
 ## The subject
 
+The child is now an **input**, not a constant: age, sex, body weight, height,
+GH deficiency severity and pubertal stage are all set in the app (optionally
+both parents' heights too, used only to draw a mid-parental line). The default,
+and the subject every command-line stage uses, is the one the project was
+built around.
+
 A boy with **growth hormone deficiency**, age 11, 4'4" (132.08 cm), 63 lb
 (28.576 kg). For context, the CDC median 11-year-old boy is 143.3 cm and
 35.7 kg, so he is well below both, as untreated GH deficiency would predict.
@@ -52,14 +62,30 @@ adult height is the point of treating GH deficiency.
 
 ## Running it
 
-Needs Python 3 with `numpy` and `matplotlib`. `scipy` is needed only for
-Stage 5 (the curve fitting); everything else runs without it:
+### The app
+
+Install the libraries the project needs. `pip3` is Python's package installer;
+`-r requirements.txt` tells it to read the list of libraries out of that file
+instead of naming them one by one:
 
 ```bash
-pip3 install numpy matplotlib scipy
+pip3 install -r requirements.txt
 ```
 
-Everything, end to end (~4 minutes):
+Start the app. `streamlit run` launches a small local web server, loads
+`app.py` into it, and opens the page in your browser. Leave the command
+running — closing it stops the app:
+
+```bash
+streamlit run app.py
+```
+
+Stop it with Ctrl-C in that terminal.
+
+### The command-line stages
+
+Everything, end to end (~5½ minutes). This runs the tests first and stops if
+any fails, then every stage in order, writing figures into `figures/`:
 
 ```bash
 python3 run_all.py
@@ -71,20 +97,17 @@ Everything except the two slow stages (~1 minute):
 python3 run_all.py --quick
 ```
 
-Just the tests (~50 seconds):
+Just the tests (~1½ minutes):
 
 ```bash
 python3 test_model.py
 ```
 
-Or one stage at a time:
+Or one stage at a time — each prints a results table and its own checks:
 
 ```bash
 python3 stage1_run.py
 ```
-
-Each stage prints a results table and its own checks, and writes a figure into
-`figures/`.
 
 ## Files
 
@@ -93,12 +116,16 @@ Each stage prints a results table and its own checks, and writes a figure into
 | `params.py` | Every constant, each labelled GIVEN / ASSUMED / CALIBRATED / FROM SOURCE |
 | `pk_igf.py` | The **fast** model: GH pharmacokinetics, IGF-1, the RK4 integrator |
 | `growth.py` | The **slow** model: growth speed, the fuel tank, the puberty timer, growing weight |
+| `subject.py` | The per-child inputs: age, sex, weight, height, GHD severity, pubertal stage |
+| `simulation.py` | The layer the app calls: runs the whole dose sweep at once, no Streamlit in it |
+| `sweetspot.py` | The two sweet-spot rules, and the ASSUMED age/sex IGF-1 upper-normal curve |
+| `app.py` | The Streamlit app: inputs, the dose slider, four charts, the disclaimer banner |
 | `calibrate.py` | Solves the constants that are only meaningful inside the model |
 | `stage7_fit.py` | Fits the constants that real data *can* pin down, to the CDC charts |
 | `sensitivity.py` | Re-runs the harm metric at 250 / 300 / 400 ng/mL to show what rests on that choice |
-| `test_model.py` | All 29 correctness checks, runnable on their own |
+| `test_model.py` | All 58 correctness checks, runnable on their own |
 | `run_all.py` | Runs the tests then every stage in order |
-| `stage1_run.py` … `stage4_run.py` | One stage each: results, checks, figures |
+| `stage1_run.py` … `stage4_run.py`, `stage6_run.py` | One stage each: results, checks, figures |
 | `data/` | The CDC growth-chart CSVs, with `SOURCE.md` recording where they came from |
 
 ---
@@ -257,8 +284,8 @@ gain):
 | α | Stops helping at | mg/day | Harm there |
 |---|---|---|---|
 | 0 | 3.00× | 0.90 | 0.35 |
-| 0.00378 (medium) | 3.00× | 0.90 | 0.35 |
-| 0.00756 (high) | 2.75× | 0.82 | 0.27 |
+| 0.00379 (medium) | 3.00× | 0.90 | 0.35 |
+| 0.00757 (high) | 2.75× | 0.82 | 0.27 |
 
 #### The fuel tank *provably* cannot make extra hormone harmful
 
@@ -305,7 +332,7 @@ do, not a change to its settings.
 
 Over treatment at 1×, weight goes **28.6 → 54.0 kg**, so the dose goes
 **0.299 → 0.566 mg/day** (2.10 → 3.96 mg/week), a 1.89× rise. This is what
-"the dose follows the child" means in practice: the prescription in mg/kg never
+"the dose follows the child" means in practice: the dose in mg/kg never
 changes, but the amount injected nearly doubles.
 
 IGF-1 drifts slightly **down** over the same period, 203 → 196 ng/mL. More
@@ -315,7 +342,7 @@ own GH output, an absolute amount per day that gets more dilute as he grows.
 **The grid.** Across starting weights of 22–44 kg and heights of 125–148 cm, the
 "stops helping" dose varies only from **2.894× to 2.970×** — a spread of 0.076×.
 
-That tiny spread *is* the finding: because the prescription is already in mg per
+That tiny spread *is* the finding: because the dose is already set in mg per
 kg, a heavier child automatically receives proportionally more hormone, so the
 saturation point lands at nearly the same multiple for every body. Weight-based
 dosing is doing the job it exists to do.
@@ -323,23 +350,103 @@ dosing is doing the job it exists to do.
 Starting **height** shifts final height almost one-for-one and barely touches
 the dose — see limitation 1 below.
 
-### Stage 5 — fitting the growth half to real data
+### Stage 5 — the app, and making it fast enough to feel live
 
-The CDC 2000 growth charts (boys, stature-for-age and weight-for-age medians,
-ages 11–19) replaced guesses with fits. How the guesses held up:
+The brief was that moving the slider must redraw in about a second. It does
+better than that, because of how the work is arranged.
+
+The dose is deliberately **not** part of the cache key. `simulation.run_sweep`
+runs **every dose the slider can select** — 81 of them, 0 to 0.08 mg/kg/day in
+steps of 0.001 — in one go and caches the result against the child. Moving the
+slider therefore runs **no simulation at all**; it only looks up a column and
+redraws. Measured in a real browser: **105 ms median** per slider step. Changing
+an input costs one fresh sweep, **0.65 s**.
+
+Getting the sweep to 0.65 s took one idea. Profiling showed almost all the time
+was Python interpreter overhead, not arithmetic — 0.19 s per dose in the
+hormone half. Doses do not interact, so both halves were rewritten to integrate
+**all 81 doses at once** as one array instead of 81 separate 3-number systems.
+That moved the overhead from once-per-dose-per-step to once-per-step: **14×
+faster on both halves**, and extra doses are now nearly free (41, 61 and 81
+doses all take about the same 0.65 s, because the cost scales with time steps,
+not doses).
+
+The batch solvers are kept separate from the plain ones rather than replacing
+them, and tests pin them together: IGF-1 agrees to 1e-9, final height to
+**5.12e-12 cm**, including the fuel-tank closure branch.
+
+### Stage 6 — the model sweet spot
+
+The sweet spot is the dose at which **either**
+
+- **(a)** a further 10% of dose adds less than **0.25 cm** of predicted final
+  height, **or**
+- **(b)** IGF-1 first rises above the upper-normal range for that age and sex,
+
+**whichever comes first.** The app and `stage6_run.py` both report *which rule
+fired*, because the two say different things: "there is no more height to buy"
+and "this is outside the normal range" are not the same statement, and the
+second one leaves benefit on the table.
+
+**It is not a recommendation and not a dose.** It is a landmark on a curve
+produced by a model whose hormone constants are invented. Nothing in the code
+or the app calls it anything else — there is a test that greps every `.py` and
+`.md` file in the project for that phrasing and fails if it finds any.
+
+Both rules genuinely decide somewhere: across ages 7–16 and both sexes, the
+height rule decides 13 of 20 cases and the IGF-1 rule 7. The IGF-1 rule binds
+for **younger** children, because the assumed normal range is lowest before
+puberty, so a given IGF-1 level leaves it sooner.
+
+| | male | female |
+|---|---|---|
+| age 7 | 0.0065 (IGF-1 rule) | 0.0075 (IGF-1 rule) |
+| age 11 | 0.0255 (height rule) | 0.0165 (height rule) |
+| age 16 | 0.0205 (height rule) | 0.0165 (height rule) |
+
+**The honest problem with rule (b).** It needs an age- and sex-specific IGF-1
+upper-normal range, and **this project has no such table.** The CDC charts hold
+heights and weights, not hormone levels. Rather than invent a citation, the
+curve in `sweetspot.py` is an explicitly `ASSUMED` shape — a broad pubertal
+hump on a flat base — anchored so it equals this project's own 300 ng/mL
+threshold at the reference child's age and sex. Real published limits are
+**higher** than this curve, so rule (b) fires **earlier** here than it would
+against real data. The module, the app and the stage script all say so.
+
+The 0.25 cm threshold in rule (a) is likewise a judgement call, so it is
+reported rather than buried: at 0.05 cm the reference child's sweet spot is
+0.0255 (IGF-1 rule), at 0.5 cm it is 0.0115, at 1.0 cm it is 0.0005. A stricter
+threshold always moves it down, never up; there is a test for that.
+
+### Stage 7 — fitting the growth half to real data
+
+The CDC 2000 growth charts (stature-for-age and weight-for-age medians, **both
+sexes**, ages 6–19) replaced guesses with fits. How the guesses held up, for
+the boys:
 
 | What | I assumed | Data says | Gap |
 |---|---|---|---|
-| Height at 11 | 143.5 cm | 143.31 cm | 0.19 cm |
-| Adult height | 176.0 cm | 176.85 cm | 0.85 cm |
+| Height at 11 | 143.5 cm | 143.3 cm | 0.2 cm |
+| Adult height | 176.0 cm | 176.8 cm | 0.8 cm |
 | Peak growth speed | 9.5 cm/yr | 7.91 cm/yr | 1.59 cm/yr |
 | Age of peak speed | 13.5 | 13.38 | 0.12 |
 | Growth stops at | 18.3 | 18.3 | — |
-| Weight–height exponent | 3.0 | **2.9352** | 0.065 |
+| Weight–height exponent | 3.0 | **2.8426** | 0.157 |
 
-The fitted speed curve tracks the data to an RMS gap of 0.014 cm/yr, worst
-0.036 cm/yr — the model's functional form (logistic decline plus a Gaussian
-pubertal bump) was the right shape.
+The fitted speed curves track the data to an RMS gap of 0.0579 cm/yr for boys
+and 0.0518 for girls, against speeds of 5–9 cm/yr — well under 1%. The
+functional form (logistic decline plus a Gaussian pubertal bump) was the right
+shape; only the constants were wrong.
+
+**The window was widened from 11–19 to 6–19** once age became an input, since a
+fit that starts at 11 is useless for a 7-year-old. That costs accuracy
+honestly: RMS rises from 0.014 cm/yr at 11–19 to 0.058 at 6–19. Still under 1%,
+and now the fit covers every age the app offers.
+
+**The best evidence the fit found something real.** Nothing told the optimiser
+that girls enter puberty earlier — the peak age was free to land anywhere from
+7 to 19 for both sexes. It came out **1.75 years earlier for girls** (11.84 vs
+13.58), which is about the real difference.
 
 **The peak-velocity "gap" is not an error.** CDC medians are
 **cross-sectional**: they average children whose growth spurts happen at
@@ -349,12 +456,19 @@ does hit 9–10 cm/yr. The two numbers measure different things, and
 
 **The exponent is a win for the reasoning.** 3.0 came from geometric
 similarity — weight is volume-like, height is a length, so a child keeping the
-same shape gains weight as the cube of height. The data says 2.9352. The
-argument was sound and the data agrees to within 2%.
+same shape gains weight as the cube of height. The data says 2.8426 for boys
+and 2.9457 for girls. The argument was sound and the data agrees to within a
+few percent for both.
 
 **Refitting changed the numbers and not the conclusion.** The calibrated α
-tipping point moved from 0.00677 to 0.00378, every final height shifted by a
+tipping point moved from 0.00677 to 0.00379, every final height shifted by a
 few millimetres, and the answer to the central question did not move at all.
+
+**One check worth having.** An earlier run came back with the girls'
+`decline_mid` sitting exactly on its lower bound of 10.0 — the bound was
+choosing the value, not the data. The bounds were widened and the script now
+**fails** if any fitted constant is pinned against one. The girls' RMS improved
+from 0.0682 to 0.0518.
 
 ---
 
@@ -420,7 +534,7 @@ These are deliberate, and they bound what the model can be asked:
    is under 0.5 cm/year, so the jump is small, but it is a jump.
 8. **Weight follows height by a fixed power law.** Real children gain weight
    partly independently of height, especially in puberty — visible in the
-   Stage 5 figure as the one place a single power law cannot match the curve.
+   Stage 7 figure as the one place a single power law cannot match the curve.
 9. **Stages 1–3 freeze body weight** at W0. Stage 4 is the one that does not.
 10. **The harm metric is crude**: the fraction of time IGF-1 spends above an
     assumed upper-normal threshold. It counts exposure, not consequences, and
@@ -429,12 +543,19 @@ These are deliberate, and they bound what the model can be asked:
 
 ## Tests
 
-`python3 test_model.py` runs 29 checks covering: no negative hormone levels,
+`python3 test_model.py` runs 58 checks covering: no negative hormone levels,
 the loop reaching steady state, weight-dilution scaling, monotonicity of IGF-1
 and harm in dose, height never decreasing, the plates never closing after the
 timer, the fuel-tank identity, α never producing a downturn, β producing one,
 the weight power law, the frozen-weight regression against Stage 2, the dose
 tracking a growing child, and convergence of both time steps.
+
+Added with the app: that the batch solvers match the plain ones to 1e-9, that
+every combination of inputs the app offers produces a valid sweep (2 sexes × 3
+ages × 4 pubertal stages × 2 severities = 48 full sweeps), that a whole sweep
+finishes in under 2.5 seconds, that both sweet-spot rules fire somewhere and
+the earlier one wins, and that no file anywhere in the project calls the sweet
+spot a recommendation.
 
 They use plain `assert` and no test framework, to keep the dependencies light.
 `run_all.py` runs them first and stops if any fails, so no stage can report

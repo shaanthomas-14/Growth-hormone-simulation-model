@@ -302,7 +302,7 @@ def simulate_growth_dynamic(weight_grid, f_grid, i_grid, harm_grid,
 
     HOW THE DOSE FOLLOWS THE WEIGHT
     -------------------------------
-    The dose is prescribed in mg per kg per day, so the actual milligrams
+    The dose is set in mg per kg per day, so the actual milligrams
     injected each day rise as the child gets heavier. That is handled
     before this function is called: `weight_grid` and the three `*_grid`
     arrays are a lookup table built by running the fast GH/IGF-1 model at

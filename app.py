@@ -31,6 +31,7 @@ import streamlit as st
 import params as P
 import simulation as SIM
 import subject as S
+import sweetspot as SS
 
 DISCLAIMER = (
     "Educational simulation with placeholder parameters. "
@@ -183,11 +184,11 @@ def chart_igf1(sweep, idx, subj):
                     ha="center", fontsize=8, fontweight="bold",
                     color=TREATED)
 
-    ax.axhline(P.I_UPPER_NORMAL_NG_PER_ML, color=RED, linewidth=1.0,
-               linestyle=":")
-    ax.annotate(f"assumed upper normal "
-                f"({P.I_UPPER_NORMAL_NG_PER_ML:.0f})",
-                xy=(0.4, P.I_UPPER_NORMAL_NG_PER_ML), xytext=(0, 4),
+    limit = float(SS.igf1_upper_normal(subj.age_years, subj.sex))
+    ax.axhline(limit, color=RED, linewidth=1.0, linestyle=":")
+    ax.annotate(f"ASSUMED upper normal for a {subj.sex} of "
+                f"{subj.age_years:g} ({limit:.0f})",
+                xy=(0.4, limit), xytext=(0, 4),
                 textcoords="offset points", fontsize=8, color=RED)
 
     ax.set_xlabel("hours since the injection")
@@ -281,6 +282,10 @@ def chart_harm(sweep, idx, subj, sweet=None):
     if sweet is not None and sweet.get("dose") is not None:
         ax.axvline(sweet["dose"], color=ORANGE, linewidth=1.2,
                    linestyle="--")
+        ax.annotate("model sweet spot", xy=(sweet["dose"], 1.0),
+                    xytext=(4, 0), textcoords="offset points",
+                    fontsize=8, color=ORANGE, fontweight="bold",
+                    va="top")
 
     ax.set_xlabel("dose (mg/kg/day)")
     ax.set_ylabel("fraction of the day\nIGF-1 is above normal")
@@ -290,6 +295,67 @@ def chart_harm(sweep, idx, subj, sweet=None):
     ax.set_axisbelow(True)
     fig.tight_layout()
     return fig
+
+
+# ---------------------------------------------------------------------
+# The model sweet spot
+# ---------------------------------------------------------------------
+# Called a SWEET SPOT and never a recommended dose or a prescription.
+# The model's hormone constants are invented; it has not earned that
+# vocabulary, and the wording here is part of the project's honesty
+# rules rather than a stylistic preference.
+
+RULE_LABEL = {
+    "height": "extra hormone stopped buying height",
+    "igf1": "IGF-1 left the assumed normal range",
+    None: "neither rule fired",
+}
+
+# Short enough to fit a metric tile without being truncated.
+RULE_SHORT = {"height": "Height plateau", "igf1": "IGF-1 limit", None: "none"}
+
+
+def render_sweet_spot(sweet, subj, current_dose):
+    st.markdown("### Model sweet spot")
+
+    if sweet["dose"] is None:
+        st.info(sweet["why"], icon=":material/info:")
+        return
+
+    c1, c2, c3 = st.columns([1, 1, 2])
+    c1.metric("Sweet spot (mg/kg/day)", f"{sweet['dose']:.3f}",
+              help="A landmark on a curve, not a recommendation. "
+                   f"= {SIM.daily_mg(subj, sweet['dose']):.2f} mg/day at "
+                   f"this child's current weight.")
+    c2.metric("Which rule fired", RULE_SHORT[sweet["rule"]],
+              help=RULE_LABEL[sweet["rule"]])
+
+    delta = current_dose - sweet["dose"]
+    where = ("the same as" if abs(delta) < SIM.DOSE_STEP / 2
+             else ("above" if delta > 0 else "below"))
+    c3.markdown(
+        f"{sweet['why']}\n\n"
+        f"The slider is currently **{where}** the sweet spot"
+        + ("" if where == "the same as" else f" by {abs(delta):.3f} mg/kg/day")
+        + ".")
+
+    both = []
+    if sweet["dose_height_rule"] is not None:
+        both.append(f"height rule at {sweet['dose_height_rule']:.3f}")
+    else:
+        both.append("height rule never fires")
+    if sweet["dose_igf1_rule"] is not None:
+        both.append(f"IGF-1 rule at {sweet['dose_igf1_rule']:.3f}")
+    else:
+        both.append("IGF-1 rule never fires")
+    st.caption(
+        "Both rules, for comparison: " + "; ".join(both)
+        + f". The IGF-1 limit used is {sweet['igf1_limit']:.0f} ng/mL, an "
+          f"ASSUMED value for this age and sex - no real reference table "
+          f"was available, so the curve's shape is invented and anchored "
+          f"on this project's own threshold. Real published limits are "
+          f"higher, which makes the IGF-1 rule fire earlier here than it "
+          f"would against real data.")
 
 
 # ---------------------------------------------------------------------
@@ -321,6 +387,7 @@ def main():
 
     idx = SIM.nearest_dose_index(sweep, dose)
     info = SIM.summarise(sweep, idx, subj)
+    sweet = SS.sweet_spot(sweep, subj)
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Dose in mg/day", f"{info['mg_per_day']:.2f}",
@@ -336,12 +403,15 @@ def main():
         f"Growth plates close at age {info['closure_age']:.1f} "
         f"({info['closure_reason']}). Subject: {subj.describe()}.")
 
+    render_sweet_spot(sweet, subj, dose)
+
     g1, g2 = st.columns(2)
     g1.pyplot(chart_igf1(sweep, idx, subj), use_container_width=True)
     g2.pyplot(chart_height(sweep, idx, subj), use_container_width=True)
     g3, g4 = st.columns(2)
-    g3.pyplot(chart_final_height(sweep, idx, subj), use_container_width=True)
-    g4.pyplot(chart_harm(sweep, idx, subj), use_container_width=True)
+    g3.pyplot(chart_final_height(sweep, idx, subj, sweet),
+              use_container_width=True)
+    g4.pyplot(chart_harm(sweep, idx, subj, sweet), use_container_width=True)
 
     with st.expander("What this model does and does not know"):
         st.markdown(f"""

@@ -3,7 +3,7 @@ stage4_run.py
 =============
 
 Stage 4: the child's body weight is no longer frozen. He gets heavier as
-he grows, and the dose - prescribed in mg per kg per day - follows that
+he grows, and the dose - set in mg per kg per day - follows that
 weight upward. Then the whole question is re-asked across a grid of
 different starting weights and heights.
 
@@ -23,7 +23,7 @@ reasoning in growth.weight_from_height.
 
 HOW THE DOSE FOLLOWS THE WEIGHT
 -------------------------------
-The prescription is mg/kg/day, so the milligrams actually injected rise
+The dose is set in mg/kg/day, so the milligrams actually injected rise
 as the child gets heavier. Two effects then nearly cancel: a heavier
 child gets more hormone, but it is diluted into a proportionally bigger
 volume. What does not cancel is the body's OWN GH output, which is an
@@ -248,7 +248,7 @@ def main():
     print()
     if spread < 0.3:
         print("  That spread is TINY, and that is the finding. Because the")
-        print("  prescription is already in mg per kg, a heavier child")
+        print("  dose is already set in mg per kg, a heavier child")
         print("  automatically receives proportionally more hormone, so the")
         print("  dose multiple at which the benefit saturates is almost the")
         print("  same for every body in the grid. Weight-based dosing is")
@@ -293,12 +293,12 @@ def main():
     # The regression test that matters: pinning the exponent to 0 freezes
     # weight, and the dynamic model must then reproduce the static one.
     f, i, h = lookup_for(2.0)
-    old_exp = P.WEIGHT_HEIGHT_EXPONENT
-    P.WEIGHT_HEIGHT_EXPONENT = 0.0
+    # exponent=0.0 is a real argument now, not a monkeypatch of the module
+    # constant: the growth code reads the exponent off the Subject.
     frozen = G.simulate_growth_dynamic(WEIGHT_GRID, f, i, h,
                                        alpha=P.ALPHA_ZERO,
-                                       h0=P.H0_CM, w0=P.W0_KG)
-    P.WEIGHT_HEIGHT_EXPONENT = old_exp
+                                       h0=P.H0_CM, w0=P.W0_KG,
+                                       exponent=0.0)
     c = M.daily_steady_cycle(2.0 * P.BASE_DOSE_MG_PER_KG_PER_DAY, P.W0_KG,
                              P.S0_DEFICIENT_UG_PER_DAY,
                              spin_up_days=P.STAGE4_SPIN_UP_DAYS,
@@ -351,7 +351,7 @@ def make_plots(real, untreated, static, heights_dyn, grid_stop, grid_final):
                       P.BASE_DOSE_MG_PER_KG_PER_DAY * real["weight"][-1] * 7),
                   xytext=(6, 0), textcoords="offset points", va="center")
     ax_d.set_xlabel("age (years)")
-    ax_d.set_ylabel("prescribed dose (mg/week)")
+    ax_d.set_ylabel("dose given (mg/week)")
     ax_d.set_title("The dose rises with him, because it is mg per kg",
                    loc="left", fontsize=11, pad=10)
 

@@ -23,6 +23,7 @@ STAGES = [
     ("stage2_run.py", "Stage 2", "growth speed and growth-plate closure"),
     ("stage3_run.py", "Stage 3", "the dose sweep and the negative result"),
     ("stage4_run.py", "Stage 4", "growing weight, with the dose following"),
+    ("stage6_run.py", "Stage 6", "the model sweet spot, and which rule fired"),
     ("stage7_fit.py", "Stage 7", "fitting the growth half to real CDC data"),
     ("sensitivity.py", "Sensitivity",
      "how much the answer rests on the ASSUMED harm threshold"),
