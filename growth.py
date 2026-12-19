@@ -32,13 +32,14 @@ Final height is the height at that instant.
 import numpy as np
 
 import params as P
+import subject as S
 
 
 # ---------------------------------------------------------------------
 # The two curves that set growth speed
 # ---------------------------------------------------------------------
 
-def baseline_speed(age_years):
+def baseline_speed(age_years, curve=None):
     """
     How fast this child COULD grow at this age, if IGF-1 were unlimited,
     in cm per year.
@@ -53,16 +54,26 @@ def baseline_speed(age_years):
          modelled as a bell curve (a Gaussian).
 
     Works on a single age or on a whole numpy array of ages.
-    """
-    decline = P.V_MAX_CM_PER_YEAR / (
-        1.0 + np.exp((age_years - P.AGE_DECLINE_MID_YEARS)
-                     / P.DECLINE_WIDTH_YEARS)
-    )
 
-    bump = P.PUBERTY_AMP_CM_PER_YEAR * np.exp(
-        -0.5 * ((age_years - P.PUBERTY_PEAK_AGE_YEARS)
-                / P.PUBERTY_WIDTH_YEARS) ** 2
-    )
+    `curve` is a dict of the six constants, as Subject.curve supplies
+    them for a given sex and pubertal stage. Omitted, it falls back to
+    the male module-level constants, which is what Stages 1-4 and the
+    tests expect.
+    """
+    if curve is None:
+        v_max, mid, width = (P.V_MAX_CM_PER_YEAR, P.AGE_DECLINE_MID_YEARS,
+                             P.DECLINE_WIDTH_YEARS)
+        amp, peak, p_width = (P.PUBERTY_AMP_CM_PER_YEAR,
+                              P.PUBERTY_PEAK_AGE_YEARS,
+                              P.PUBERTY_WIDTH_YEARS)
+    else:
+        v_max, mid, width = (curve["v_max"], curve["decline_mid"],
+                             curve["decline_width"])
+        amp, peak, p_width = (curve["puberty_amp"], curve["puberty_peak"],
+                              curve["puberty_width"])
+
+    decline = v_max / (1.0 + np.exp((age_years - mid) / width))
+    bump = amp * np.exp(-0.5 * ((age_years - peak) / p_width) ** 2)
 
     return decline + bump
 
@@ -99,9 +110,9 @@ def effective_f(i_cycle):
 # The slow integrator
 # ---------------------------------------------------------------------
 
-def _slow_derivatives(age, y, f_eff, alpha, beta, i_mean):
+def _slow_derivatives(age, y, f_eff, alpha, beta, i_mean, curve=None):
     """Right-hand side of the slow system. y = [H, B, Phi]."""
-    speed = baseline_speed(age) * f_eff          # cm/year
+    speed = baseline_speed(age, curve) * f_eff   # cm/year
 
     dH = speed
     dB = -(P.C0_PER_YEAR + alpha * speed)
@@ -114,9 +125,10 @@ def simulate_growth(i_cycle,
                     i_mean,
                     alpha=P.ALPHA_PER_CM,
                     beta=P.BETA_PUBERTY_ACCEL,
-                    age0=P.AGE0_YEARS,
-                    h0=P.H0_CM,
-                    dt=P.DT_GROWTH_YEARS):
+                    age0=None,
+                    h0=None,
+                    dt=P.DT_GROWTH_YEARS,
+                    subj=None):
     """
     Grow the child forward from `age0` until the growth plates close.
 
@@ -131,16 +143,34 @@ def simulate_growth(i_cycle,
         "fast growth burns the plate" hypothesis off.
     beta : float
         Puberty-acceleration dial. 0 switches it off.
+    subj : Subject, optional
+        Who is being grown. Supplies the starting age and height, the
+        sex-specific growth curve and the plate-closure age. Omitted,
+        the Stage 1-4 boy is used, so older callers are unaffected.
+        `age0` and `h0` still override whatever the subject says, which
+        is what the Stage 4 grid needs.
 
     Returns
     -------
     dict with time series ('age', 'height', 'fuel', 'speed') truncated at
     closure, plus 'final_height', 'closure_age' and 'closure_reason'.
     """
-    f_eff = effective_f(i_cycle)
-    phi_target = P.T_PUBERTY_YEARS - age0
+    if subj is None:
+        subj = S.DEFAULT
+    curve = subj.curve
+    if age0 is None:
+        age0 = subj.age_years
+    if h0 is None:
+        h0 = subj.height_cm
 
-    max_steps = int(np.ceil((P.SIM_END_AGE_YEARS - age0) / dt)) + 1
+    f_eff = effective_f(i_cycle)
+    phi_target = curve["t_puberty"] - age0
+
+    # Simulate to the closure age at the latest. A child whose spurt is
+    # shifted late can close after the project's old fixed backstop of
+    # 20, so the backstop follows the subject instead of being fixed.
+    end_age = max(P.SIM_END_AGE_YEARS, curve["t_puberty"] + 1.0)
+    max_steps = int(np.ceil((end_age - age0) / dt)) + 1
 
     ages    = np.empty(max_steps + 1)
     heights = np.empty(max_steps + 1)
@@ -151,7 +181,7 @@ def simulate_growth(i_cycle,
     age = age0
 
     ages[0], heights[0], fuels[0] = age, y[0], y[1]
-    speeds[0] = baseline_speed(age) * f_eff
+    speeds[0] = baseline_speed(age, curve) * f_eff
 
     closure_age = None
     closure_reason = "simulation ended"
@@ -159,10 +189,10 @@ def simulate_growth(i_cycle,
 
     for i in range(max_steps):
         # --- RK4 on the slow system ----------------------------------
-        k1, _ = _slow_derivatives(age,            y,                  f_eff, alpha, beta, i_mean)
-        k2, _ = _slow_derivatives(age + 0.5 * dt, y + 0.5 * dt * k1,  f_eff, alpha, beta, i_mean)
-        k3, _ = _slow_derivatives(age + 0.5 * dt, y + 0.5 * dt * k2,  f_eff, alpha, beta, i_mean)
-        k4, _ = _slow_derivatives(age + dt,       y + dt * k3,        f_eff, alpha, beta, i_mean)
+        k1, _ = _slow_derivatives(age,            y,                  f_eff, alpha, beta, i_mean, curve)
+        k2, _ = _slow_derivatives(age + 0.5 * dt, y + 0.5 * dt * k1,  f_eff, alpha, beta, i_mean, curve)
+        k3, _ = _slow_derivatives(age + 0.5 * dt, y + 0.5 * dt * k2,  f_eff, alpha, beta, i_mean, curve)
+        k4, _ = _slow_derivatives(age + dt,       y + dt * k3,        f_eff, alpha, beta, i_mean, curve)
 
         y_next = y + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
         age_next = age + dt
@@ -260,10 +290,12 @@ def weight_from_height(height_cm, h0_cm, w0_kg,
 def simulate_growth_dynamic(weight_grid, f_grid, i_grid, harm_grid,
                             alpha=P.ALPHA_PER_CM,
                             beta=P.BETA_PUBERTY_ACCEL,
-                            age0=P.AGE0_YEARS,
-                            h0=P.H0_CM,
-                            w0=P.W0_KG,
-                            dt=P.DT_GROWTH_YEARS):
+                            age0=None,
+                            h0=None,
+                            w0=None,
+                            dt=P.DT_GROWTH_YEARS,
+                            subj=None,
+                            exponent=None):
     """
     Like simulate_growth, but body weight changes as the child grows, and
     the dose follows that weight.
@@ -292,8 +324,21 @@ def simulate_growth_dynamic(weight_grid, f_grid, i_grid, harm_grid,
         dHarmAccum/dt = harm(W(t))
     and the reported harm is HarmAccum divided by the time grown.
     """
-    phi_target = P.T_PUBERTY_YEARS - age0
-    max_steps = int(np.ceil((P.SIM_END_AGE_YEARS - age0) / dt)) + 1
+    if subj is None:
+        subj = S.DEFAULT
+    curve = subj.curve
+    if age0 is None:
+        age0 = subj.age_years
+    if h0 is None:
+        h0 = subj.height_cm
+    if w0 is None:
+        w0 = subj.weight_kg
+    if exponent is None:
+        exponent = subj.weight_exponent
+
+    phi_target = curve["t_puberty"] - age0
+    end_age = max(P.SIM_END_AGE_YEARS, curve["t_puberty"] + 1.0)
+    max_steps = int(np.ceil((end_age - age0) / dt)) + 1
 
     ages    = np.empty(max_steps + 1)
     heights = np.empty(max_steps + 1)
@@ -305,7 +350,7 @@ def simulate_growth_dynamic(weight_grid, f_grid, i_grid, harm_grid,
 
     def lookups(height_cm):
         """Current weight, and the IGF-1 quantities that go with it."""
-        w = weight_from_height(height_cm, h0, w0)
+        w = weight_from_height(height_cm, h0, w0, exponent)
         return (w,
                 float(np.interp(w, weight_grid, f_grid)),
                 float(np.interp(w, weight_grid, i_grid)),
@@ -314,7 +359,7 @@ def simulate_growth_dynamic(weight_grid, f_grid, i_grid, harm_grid,
     def deriv(age, y):
         """y = [H, B, Phi, HarmAccum]."""
         _, f_eff, i_mean, harm = lookups(y[0])
-        speed = baseline_speed(age) * f_eff
+        speed = baseline_speed(age, curve) * f_eff
         return np.array([speed,
                          -(P.C0_PER_YEAR + alpha * speed),
                          1.0 + beta * (i_mean / P.I_FEEDBACK_NG_PER_ML),
@@ -404,3 +449,142 @@ def _crossing_fraction(v_start, v_end, target):
     if v_start < target <= v_end:          # rising through the target
         return (target - v_start) / (v_end - v_start)
     return None
+
+
+# ---------------------------------------------------------------------
+# The batch growth solver: every dose at once
+# ---------------------------------------------------------------------
+#
+# Same reasoning as pk_igf.daily_steady_cycle_batch: the doses do not
+# interact, so one (n x 3) system costs barely more than one 3-element
+# system, and the Python loop overhead is paid once per step instead of
+# once per step per dose.
+#
+# The one wrinkle is that each dose closes its growth plates at a
+# DIFFERENT time, so the loop cannot stop when "the" child is finished.
+# Instead every dose is integrated over the full window and closure is
+# located afterwards, by scanning the stored trajectories. Fuel and the
+# puberty clock are both monotonic, so this finds exactly the same
+# instant that simulate_growth's step-by-step check would, with the
+# same linear interpolation within the step. There is a test comparing
+# the two.
+
+def simulate_growth_batch(f_effs,
+                          i_means,
+                          alpha=P.ALPHA_PER_CM,
+                          beta=P.BETA_PUBERTY_ACCEL,
+                          dt=P.DT_GROWTH_YEARS,
+                          subj=None):
+    """
+    Grow one child forward once per dose.
+
+    Parameters
+    ----------
+    f_effs : array (n,)
+        Day-averaged f(I) for each dose, from effective_f.
+    i_means : array (n,)
+        Mean IGF-1 for each dose (used only by the beta dial).
+
+    Returns
+    -------
+    dict with 'age' (shared), 'heights' (n x steps), 'speeds' (n x steps),
+    'final_height' (n,), 'closure_age' (n,), 'closure_reason' (list),
+    and 'valid' (n x steps) marking which samples are before closure.
+    """
+    if subj is None:
+        subj = S.DEFAULT
+    curve = subj.curve
+    age0 = subj.age_years
+    h0 = subj.height_cm
+
+    f_effs = np.atleast_1d(np.asarray(f_effs, dtype=float))
+    i_means = np.atleast_1d(np.asarray(i_means, dtype=float))
+    n = f_effs.size
+
+    phi_target = curve["t_puberty"] - age0
+    end_age = max(P.SIM_END_AGE_YEARS, curve["t_puberty"] + 1.0)
+    n_steps = int(np.ceil((end_age - age0) / dt)) + 1
+
+    ages = age0 + dt * np.arange(n_steps + 1)
+    heights = np.empty((n, n_steps + 1))
+    fuels = np.empty((n, n_steps + 1))
+    phis = np.empty((n, n_steps + 1))
+    speeds = np.empty((n, n_steps + 1))
+
+    # y columns: [H, B, Phi]
+    y = np.empty((n, 3))
+    y[:, 0] = h0
+    y[:, 1] = P.B0_FUEL
+    y[:, 2] = 0.0
+
+    dphi = 1.0 + beta * (i_means / P.I_FEEDBACK_NG_PER_ML)   # constant in time
+
+    def deriv(age, state):
+        speed = baseline_speed(age, curve) * f_effs
+        out = np.empty_like(state)
+        out[:, 0] = speed
+        out[:, 1] = -(P.C0_PER_YEAR + alpha * speed)
+        out[:, 2] = dphi
+        return out, speed
+
+    heights[:, 0] = y[:, 0]
+    fuels[:, 0] = y[:, 1]
+    phis[:, 0] = y[:, 2]
+    speeds[:, 0] = baseline_speed(age0, curve) * f_effs
+
+    for i in range(n_steps):
+        age = ages[i]
+        k1, _ = deriv(age, y)
+        k2, _ = deriv(age + 0.5 * dt, y + 0.5 * dt * k1)
+        k3, _ = deriv(age + 0.5 * dt, y + 0.5 * dt * k2)
+        k4, _ = deriv(age + dt, y + dt * k3)
+        y = y + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+
+        heights[:, i + 1] = y[:, 0]
+        fuels[:, i + 1] = y[:, 1]
+        phis[:, i + 1] = y[:, 2]
+        _, sp = deriv(ages[i + 1], y)
+        speeds[:, i + 1] = sp
+
+    # --- locate closure, per dose -------------------------------------
+    final_height = np.empty(n)
+    closure_age = np.empty(n)
+    reasons = []
+    valid = np.zeros((n, n_steps + 1), dtype=bool)
+
+    for j in range(n):
+        tank_hits = np.flatnonzero(fuels[j] <= 0.0)
+        timer_hits = np.flatnonzero(phis[j] >= phi_target)
+        i_tank = tank_hits[0] if tank_hits.size else None
+        i_timer = timer_hits[0] if timer_hits.size else None
+
+        if i_tank is None and i_timer is None:
+            final_height[j] = heights[j, -1]
+            closure_age[j] = ages[-1]
+            reasons.append("simulation ended")
+            valid[j, :] = True
+            continue
+
+        if i_timer is None or (i_tank is not None and i_tank <= i_timer):
+            idx, reason = i_tank, "fuel tank empty"
+            frac = _crossing_fraction(fuels[j, idx - 1], fuels[j, idx], 0.0)
+        else:
+            idx, reason = i_timer, "puberty timer"
+            frac = _crossing_fraction(phis[j, idx - 1], phis[j, idx],
+                                      phi_target)
+
+        closure_age[j] = ages[idx - 1] + frac * dt
+        final_height[j] = (heights[j, idx - 1]
+                           + frac * (heights[j, idx] - heights[j, idx - 1]))
+        reasons.append(reason)
+        valid[j, :idx] = True
+
+    return {
+        "age": ages,
+        "heights": heights,
+        "speeds": speeds,
+        "valid": valid,
+        "final_height": final_height,
+        "closure_age": closure_age,
+        "closure_reason": reasons,
+    }

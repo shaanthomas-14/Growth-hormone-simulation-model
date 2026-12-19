@@ -23,6 +23,7 @@ import traceback
 import numpy as np
 
 import params as P
+import subject as S
 import pk_igf as M
 import growth as G
 
@@ -314,13 +315,13 @@ def test_frozen_weight_reproduces_the_static_model():
         i.append(c["I_mean"])
         h.append(c["harm"])
 
-    old = P.WEIGHT_HEIGHT_EXPONENT
-    P.WEIGHT_HEIGHT_EXPONENT = 0.0
-    try:
-        dyn = G.simulate_growth_dynamic(weights, np.array(f), np.array(i),
-                                        np.array(h), alpha=P.ALPHA_ZERO)
-    finally:
-        P.WEIGHT_HEIGHT_EXPONENT = old
+    # exponent 0 makes W = W0 * (H/H0)**0 = W0, i.e. weight never moves.
+    # The dynamic model must then collapse onto the static one. This used
+    # to monkeypatch the global constant; the exponent is now a real
+    # argument, which is both cleaner and what the app passes.
+    dyn = G.simulate_growth_dynamic(weights, np.array(f), np.array(i),
+                                    np.array(h), alpha=P.ALPHA_ZERO,
+                                    exponent=0.0)
 
     ref = grow(2)
     assert abs(dyn["final_height"] - ref["final_height"]) < 0.05, \
@@ -371,6 +372,195 @@ def test_growth_step_size_is_converged():
                              dt=P.DT_GROWTH_YEARS / 4)
     assert abs(coarse["final_height"] - fine["final_height"]) < 0.01, \
         f"{coarse['final_height']:.4f} vs {fine['final_height']:.4f}"
+
+
+# =====================================================================
+# The batch solvers: must match the readable reference implementations
+# =====================================================================
+
+@test
+def test_batch_hormone_model_matches_the_reference():
+    """the batch fast model reproduces the one-at-a-time one exactly"""
+    doses = np.array([0.0, 0.5, 1.0, 2.5, 4.0, 10.0]) * P.BASE_DOSE_MG_PER_KG_PER_DAY
+    b = M.daily_steady_cycle_batch(doses, P.W0_KG, P.S0_DEFICIENT_UG_PER_DAY,
+                                   spin_up_days=P.STAGE4_SPIN_UP_DAYS,
+                                   dt=P.STAGE4_FAST_DT_DAYS)
+    for k, d in enumerate(doses):
+        ref = M.daily_steady_cycle(d, P.W0_KG, P.S0_DEFICIENT_UG_PER_DAY,
+                                   spin_up_days=P.STAGE4_SPIN_UP_DAYS,
+                                   dt=P.STAGE4_FAST_DT_DAYS)
+        assert len(ref["I_cycle"]) == b["I_cycles"].shape[1], \
+            (len(ref["I_cycle"]), b["I_cycles"].shape[1])
+        assert np.allclose(ref["I_cycle"], b["I_cycles"][k], rtol=0, atol=1e-9)
+        assert abs(ref["I_mean"] - b["I_mean"][k]) < 1e-9
+        assert abs(ref["harm"] - b["harm"][k]) < 1e-12
+
+
+@test
+def test_batch_growth_model_matches_the_reference():
+    """the batch growth model reproduces the one-at-a-time one"""
+    doses = np.array([0.0, 1.0, 3.0, 10.0]) * P.BASE_DOSE_MG_PER_KG_PER_DAY
+    b = M.daily_steady_cycle_batch(doses, P.W0_KG, P.S0_DEFICIENT_UG_PER_DAY,
+                                   spin_up_days=P.STAGE4_SPIN_UP_DAYS,
+                                   dt=P.STAGE4_FAST_DT_DAYS)
+    f = np.array([G.effective_f(row) for row in b["I_cycles"]])
+    out = G.simulate_growth_batch(f, b["I_mean"], alpha=P.ALPHA_MEDIUM)
+    for k in range(len(doses)):
+        ref = G.simulate_growth(b["I_cycles"][k], b["I_mean"][k],
+                                alpha=P.ALPHA_MEDIUM)
+        assert abs(ref["final_height"] - out["final_height"][k]) < 1e-6, \
+            (ref["final_height"], out["final_height"][k])
+        assert abs(ref["closure_age"] - out["closure_age"][k]) < 1e-6
+        assert ref["closure_reason"] == out["closure_reason"][k]
+
+
+@test
+def test_batch_growth_agrees_when_the_tank_closes_the_plates():
+    """the batch closure search also matches when the tank wins"""
+    # alpha high enough that the fuel tank, not the timer, ends growth -
+    # the other branch of the closure logic, which would otherwise go
+    # untested by the comparison above.
+    doses = np.array([1.0, 4.0, 10.0]) * P.BASE_DOSE_MG_PER_KG_PER_DAY
+    b = M.daily_steady_cycle_batch(doses, P.W0_KG, P.S0_DEFICIENT_UG_PER_DAY,
+                                   spin_up_days=P.STAGE4_SPIN_UP_DAYS,
+                                   dt=P.STAGE4_FAST_DT_DAYS)
+    f = np.array([G.effective_f(row) for row in b["I_cycles"]])
+    big = 0.05
+    out = G.simulate_growth_batch(f, b["I_mean"], alpha=big)
+    assert all(r == "fuel tank empty" for r in out["closure_reason"]), \
+        out["closure_reason"]
+    for k in range(len(doses)):
+        ref = G.simulate_growth(b["I_cycles"][k], b["I_mean"][k], alpha=big)
+        assert ref["closure_reason"] == out["closure_reason"][k]
+        assert abs(ref["final_height"] - out["final_height"][k]) < 1e-6, \
+            (ref["final_height"], out["final_height"][k])
+
+
+@test
+def test_the_whole_sweep_is_fast_enough_for_a_slider():
+    """a full dose sweep finishes well inside the app's time budget"""
+    # The app caches the sweep per subject, so this is the cost the user
+    # pays when they change an input. The brief asks for about a second.
+    import time
+    doses = np.linspace(0.0, 0.08, 81)
+    t0 = time.perf_counter()
+    b = M.daily_steady_cycle_batch(doses, P.W0_KG, P.S0_DEFICIENT_UG_PER_DAY)
+    f = np.array([G.effective_f(row) for row in b["I_cycles"]])
+    G.simulate_growth_batch(f, b["I_mean"])
+    elapsed = time.perf_counter() - t0
+    assert elapsed < 2.5, f"sweep took {elapsed:.2f}s"
+
+
+# =====================================================================
+# The Subject: per-person inputs
+# =====================================================================
+
+@test
+def test_subject_default_is_the_stage_1_to_4_child():
+    """the default Subject is the boy Stages 1-4 were written about"""
+    d = S.DEFAULT
+    assert d.sex == P.SEX and d.age_years == P.AGE0_YEARS
+    assert d.height_cm == P.H0_CM and d.weight_kg == P.W0_KG
+    assert abs(d.s0_ug_per_day - P.S0_DEFICIENT_UG_PER_DAY) < 1e-9, \
+        d.s0_ug_per_day
+
+
+@test
+def test_subject_rejects_nonsense():
+    """a Subject refuses an unknown sex, severity, stage or size"""
+    bad = [dict(sex="other"), dict(severity="a bit"),
+           dict(puberty_stage="teenage"), dict(age_years=0.0),
+           dict(height_cm=-10.0), dict(weight_kg=0.0)]
+    for kwargs in bad:
+        try:
+            S.Subject(**kwargs)
+        except ValueError:
+            continue
+        raise AssertionError(f"Subject accepted {kwargs}")
+
+
+@test
+def test_more_severe_deficiency_means_less_own_gh():
+    """worse GH deficiency leaves the child making less of their own"""
+    vals = [S.Subject(severity=s).s0_ug_per_day for s in S.SEVERITY_ORDER]
+    assert all(b < a for a, b in zip(vals, vals[1:])), vals
+
+
+@test
+def test_girls_close_their_plates_before_boys():
+    """at the same age and stage, the girls' curve finishes earlier"""
+    boy = S.Subject(sex="male", puberty_stage="mid")
+    girl = S.Subject(sex="female", puberty_stage="mid")
+    assert girl.t_puberty_years < boy.t_puberty_years, \
+        (girl.t_puberty_years, boy.t_puberty_years)
+
+
+@test
+def test_later_pubertal_stage_shortens_the_growth_window():
+    """being further through puberty leaves less growing time"""
+    windows = [S.Subject(age_years=13.0, puberty_stage=st).growth_window_years
+               for st in S.PUBERTY_ORDER]
+    assert all(b <= a for a, b in zip(windows, windows[1:])), windows
+
+
+@test
+def test_growth_window_never_goes_negative():
+    """a child entered as late and old still gets a usable window"""
+    for sex in ("male", "female"):
+        for age in (14.0, 16.0, 17.0, 18.0):
+            w = S.Subject(age_years=age, sex=sex,
+                          puberty_stage="late").growth_window_years
+            assert w >= S.MIN_GROWTH_WINDOW_YEARS - 1e-9, (sex, age, w)
+
+
+@test
+def test_prepubertal_does_not_drag_a_young_childs_spurt_forward():
+    """saying 'prepubertal' about a 7-year-old leaves the median peak"""
+    young = S.Subject(age_years=7.0, puberty_stage="prepubertal")
+    assert abs(young.puberty_shift_years) < 1e-9, young.puberty_shift_years
+    assert (young.curve["puberty_peak"]
+            == P.GROWTH_CURVE["male"]["puberty_peak"])
+
+
+@test
+def test_mid_parental_height_needs_both_parents():
+    """the target height appears only when both parents are given"""
+    assert S.Subject().mid_parental_height_cm is None
+    assert S.Subject(father_height_cm=180.0).mid_parental_height_cm is None
+    both = S.Subject(father_height_cm=180.0, mother_height_cm=165.0)
+    assert abs(both.mid_parental_height_cm - 179.0) < 1e-9, \
+        both.mid_parental_height_cm
+
+
+@test
+def test_mid_parental_height_is_lower_for_a_girl():
+    """the same parents imply a shorter target height for a daughter"""
+    kw = dict(father_height_cm=180.0, mother_height_cm=165.0)
+    son = S.Subject(sex="male", **kw).mid_parental_height_cm
+    daughter = S.Subject(sex="female", **kw).mid_parental_height_cm
+    assert daughter < son and abs((son - daughter) - 13.0) < 1e-9
+
+
+@test
+def test_a_girl_grows_on_the_girls_curve():
+    """sex actually changes the simulated growth, not just a label"""
+    c = cycle(1)
+    boy = G.simulate_growth(c["I_cycle"], c["I_mean"],
+                            subj=S.Subject(sex="male"))
+    girl = G.simulate_growth(c["I_cycle"], c["I_mean"],
+                             subj=S.Subject(sex="female"))
+    assert girl["closure_age"] < boy["closure_age"]
+    assert girl["final_height"] != boy["final_height"]
+
+
+@test
+def test_subject_route_matches_the_old_default_route():
+    """passing the default Subject changes nothing for Stages 1-4"""
+    c = cycle(1)
+    old = G.simulate_growth(c["I_cycle"], c["I_mean"])["final_height"]
+    new = G.simulate_growth(c["I_cycle"], c["I_mean"],
+                            subj=S.DEFAULT)["final_height"]
+    assert old == new, (old, new)
 
 
 # =====================================================================

@@ -286,3 +286,125 @@ def fraction_time_above(I, threshold=P.I_UPPER_NORMAL_NG_PER_ML):
     of samples above the line - no weighting needed.
     """
     return float(np.mean(I > threshold))
+
+
+# ---------------------------------------------------------------------
+# The batch solver: every dose at once
+# ---------------------------------------------------------------------
+#
+# WHY THIS EXISTS
+# ---------------
+# The app's dose slider has to redraw in about a second, and a sweep of
+# 40-odd doses through daily_steady_cycle takes nearly ten. Almost all
+# of that is Python loop overhead, not arithmetic: each RK4 step does a
+# handful of floating-point operations on three numbers, wrapped in
+# interpreter work that costs far more than the sums do.
+#
+# The fix is to notice that the doses do not interact. Each one is an
+# independent copy of the same three-equation system. So instead of
+# running one 3-element system 41 times, run one (41 x 3) system once.
+# The arithmetic is identical and numpy does it in compiled code, so
+# the interpreter overhead is paid once per step instead of 41 times.
+#
+# These functions are deliberately a SEPARATE pair rather than a rewrite
+# of derivatives()/simulate(). Those two are the readable reference
+# implementation, and the tests check this batch version reproduces
+# them exactly. If the two ever disagree, the test says so.
+
+def derivatives_batch(Y, vd_litres, s0_ug_per_day):
+    """
+    Vectorised twin of `derivatives`.
+
+    Y is (n, 3): one row per dose, columns [D, A, I]. Every line below
+    is the same equation as in `derivatives`, applied to a whole column
+    at a time instead of to one number.
+    """
+    D = Y[:, 0]
+    A = Y[:, 1]
+    I = Y[:, 2]
+
+    G = A / vd_litres
+    s_endo = s0_ug_per_day / (1.0 + I / P.I_FEEDBACK_NG_PER_ML)
+
+    out = np.empty_like(Y)
+    out[:, 0] = -P.KA_PER_DAY * D
+    out[:, 1] = P.KA_PER_DAY * D - P.KE_PER_DAY * A + s_endo
+    out[:, 2] = (P.KIN_NG_PER_ML_PER_DAY * G / (G + P.EC50_GH_NG_PER_ML)
+                 - P.KOUT_PER_DAY * I)
+    return out
+
+
+def daily_steady_cycle_batch(doses_mg_per_kg_per_day,
+                             weight_kg=P.W0_KG,
+                             s0_ug_per_day=P.S0_DEFICIENT_UG_PER_DAY,
+                             spin_up_days=P.STAGE4_SPIN_UP_DAYS,
+                             dt=P.STAGE4_FAST_DT_DAYS,
+                             threshold=None):
+    """
+    Settled daily cycle for MANY doses at once.
+
+    Returns a dict of arrays, one entry per dose, matching the keys
+    daily_steady_cycle returns for a single dose, plus 'I_cycles', the
+    full (n_doses x samples_per_day) block of IGF-1 traces.
+
+    The result is numerically identical to calling daily_steady_cycle
+    once per dose with the same spin_up_days and dt; there is a test
+    that checks exactly that.
+    """
+    doses = np.atleast_1d(np.asarray(doses_mg_per_kg_per_day, dtype=float))
+    n = doses.size
+
+    if threshold is None:
+        threshold = P.I_UPPER_NORMAL_NG_PER_ML
+
+    vd_litres = P.VD_PER_KG_L * weight_kg
+    dose_ug = doses * weight_kg * 1000.0
+
+    n_steps = int(round(spin_up_days / dt))
+    Y = np.zeros((n, 3))
+
+    # Only the last day is kept, so only the last day is stored. Holding
+    # every step for every dose would be a large array to no purpose.
+    first_kept = int(round((spin_up_days - 1.0) / dt))
+    kept = n_steps + 1 - first_kept
+    I_cycles = np.empty((n, kept))
+    G_cycles = np.empty((n, kept))
+
+    def record(step_index, state):
+        if step_index >= first_kept:
+            j = step_index - first_kept
+            I_cycles[:, j] = state[:, 2]
+            G_cycles[:, j] = state[:, 1] / vd_litres
+
+    record(0, Y)
+    next_dose_day = 0
+
+    for i in range(n_steps):
+        time_now = i * dt
+
+        if time_now >= next_dose_day - 1e-9:
+            Y = Y.copy()
+            Y[:, 0] += dose_ug          # zero-dose rows simply add 0
+            next_dose_day += 1
+
+        k1 = derivatives_batch(Y, vd_litres, s0_ug_per_day)
+        k2 = derivatives_batch(Y + 0.5 * dt * k1, vd_litres, s0_ug_per_day)
+        k3 = derivatives_batch(Y + 0.5 * dt * k2, vd_litres, s0_ug_per_day)
+        k4 = derivatives_batch(Y + dt * k3, vd_litres, s0_ug_per_day)
+        Y = Y + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+
+        record(i + 1, Y)
+
+    # daily_steady_cycle keeps samples with t in [spin_up-1, spin_up),
+    # i.e. it drops the final point. Matched here so the two agree.
+    I_cycles = I_cycles[:, :-1]
+    G_cycles = G_cycles[:, :-1]
+
+    return {
+        "doses": doses,
+        "I_cycles": I_cycles,
+        "I_mean": I_cycles.mean(axis=1),
+        "G_mean": G_cycles.mean(axis=1),
+        "harm": (I_cycles > threshold).mean(axis=1),
+        "vd_litres": vd_litres,
+    }
