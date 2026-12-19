@@ -6,7 +6,7 @@ Runs the whole project end to end: the tests first, then every stage in
 order, regenerating all the figures.
 
     python3 run_all.py              everything (about 4 minutes)
-    python3 run_all.py --quick      tests and Stages 1-3, skipping Stage 4
+    python3 run_all.py --quick      tests and Stages 1-3, skipping 4 and 5
     python3 run_all.py --tests      just the tests
 
 The tests run FIRST and the run stops if any of them fail, so a broken
@@ -23,6 +23,7 @@ STAGES = [
     ("stage2_run.py", "Stage 2", "growth speed and growth-plate closure"),
     ("stage3_run.py", "Stage 3", "the dose sweep and the negative result"),
     ("stage4_run.py", "Stage 4", "growing weight, with the dose following"),
+    ("stage5_fit.py", "Stage 5", "fitting the growth half to real CDC data"),
 ]
 
 

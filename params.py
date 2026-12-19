@@ -19,13 +19,23 @@ Each parameter carries one of these tags:
                   calibrate.py and you get the same number back.
   FROM SOURCE  -> taken from a named, real source.
 
-Right now there are ZERO "FROM SOURCE" parameters. I did not want to
-invent citations. Everything here is GIVEN, ASSUMED or CALIBRATED.
+Until Stage 5 there were ZERO "FROM SOURCE" parameters: I did not want
+to invent citations, so everything was GIVEN, ASSUMED or CALIBRATED.
+Stage 5 changed that for the GROWTH half only. Seven constants are now
+fitted to the CDC 2000 growth charts (see data/SOURCE.md): the six
+baseline-speed constants and WEIGHT_HEIGHT_EXPONENT, plus T_PUBERTY_YEARS
+which is half-fitted (real curve, my own cut-off on it).
 
-The six CALIBRATED values are BASE_DOSE_MG_PER_KG_PER_DAY,
-KIN_NG_PER_ML_PER_DAY, V_MAX_CM_PER_YEAR, PUBERTY_AMP_CM_PER_YEAR,
-ALPHA_MEDIUM and ALPHA_HIGH. If you change any ASSUMED constant that
-feeds them, re-run calibrate.py and copy the new values back here.
+The whole HORMONE half - ka, ke, Vd, EC50, kin, kout, both S0 values, the
+feedback and threshold IGF-1 levels, I50, the Hill exponent - is still
+ASSUMED. So are the fuel-tank constants B0 and c0, and the dials alpha
+and beta, which no observational data could ever fix.
+
+The four CALIBRATED values are BASE_DOSE_MG_PER_KG_PER_DAY,
+KIN_NG_PER_ML_PER_DAY, ALPHA_MEDIUM and ALPHA_HIGH. If you change any
+ASSUMED constant that feeds them, re-run calibrate.py and copy the new
+values back here. If you change anything about the growth window, re-run
+stage5_fit.py FIRST, then calibrate.py.
 
 
 UNITS USED THROUGHOUT
@@ -223,28 +233,34 @@ HILL_EXPONENT = 3.0
 # slower as they get older, and the slowdown is gradual, not sudden. The
 # second term is a bell-shaped bump for the pubertal growth spurt.
 
-V_MAX_CM_PER_YEAR     = 4.9010  # CALIBRATED by calibrate.py - see below.
-PUBERTY_AMP_CM_PER_YEAR = 8.0875  # CALIBRATED by calibrate.py - see below.
+# ALL SIX ARE "FROM SOURCE": fitted by stage5_fit.py to the median growth
+# velocity of boys in the CDC 2000 growth charts, over ages 11 to 19.
+# The raw data is in data/ and its provenance is in data/SOURCE.md.
+# The fit is very close: RMS gap 0.0143 cm/year, worst gap 0.0357.
 #
-# These two are SOLVED FOR, not guessed, by calibrate.py. They are the
-# unique pair that makes the benchmark boy hit both of these at once:
-#     * a peak growth speed of 9.5 cm/year (ASSUMED: typical male peak)
-#     * a total gain of 32.5 cm from age 11 to plate closure, which takes
-#       a typical boy from about 143.5 cm to about 176 cm (both ASSUMED)
-# Because growth speed is linear in these two constants, and both targets
-# are linear in growth speed, it is just two equations in two unknowns.
-# Re-run calibrate.py after changing any of the shape constants below.
-
-AGE_DECLINE_MID_YEARS = 15.0   # ASSUMED, placeholder. Age the decline is halfway down.
-DECLINE_WIDTH_YEARS   = 1.3    # ASSUMED, placeholder. How spread out the decline is.
-PUBERTY_PEAK_AGE_YEARS  = 14.0 # ASSUMED, placeholder. Age of peak growth spurt.
-PUBERTY_WIDTH_YEARS     = 1.0  # ASSUMED, placeholder. How wide the spurt is.
+# FROM SOURCE: CDC 2000 Growth Charts (NCHS), boys, stature-for-age.
+V_MAX_CM_PER_YEAR       = 5.6242   # FROM SOURCE
+AGE_DECLINE_MID_YEARS   = 15.6768  # FROM SOURCE
+DECLINE_WIDTH_YEARS     = 1.2155   # FROM SOURCE
+PUBERTY_AMP_CM_PER_YEAR = 4.6770   # FROM SOURCE
+PUBERTY_PEAK_AGE_YEARS  = 13.5122  # FROM SOURCE
+PUBERTY_WIDTH_YEARS     = 1.2124   # FROM SOURCE
 #
-# THESE ARE MALE TIMINGS. Boys hit their growth spurt about one and a half
-# to two years later than girls, and keep growing later. The earlier
-# version of this file used a peak at 13.0 and closure at 16.0, which
-# matched neither sex cleanly. If you ever model a girl, these three
-# numbers and T_PUBERTY_YEARS are what change - then re-run calibrate.py.
+# These were ASSUMED or CALIBRATED until Stage 5. Re-run stage5_fit.py to
+# regenerate them; do NOT hand-edit them without re-running it.
+#
+# WHAT THIS CURVE IS, AND IS NOT
+# ------------------------------
+# It now reproduces the CDC MEDIAN BOY, and a median curve is not any
+# individual's curve. Boys have their growth spurts at different ages, so
+# averaging across them smears the peak out: the median curve peaks at
+# 7.9 cm/year, while an individual boy's peak is commonly quoted nearer
+# 9-10. The model therefore follows a population median, and will
+# understate how sharp one real boy's spurt is. This is explained at
+# length in data/SOURCE.md.
+#
+# MALE TIMINGS. If you ever model a girl, re-run stage5_fit.py against the
+# girls' rows of the CDC files (Sex = 2), which were dropped from data/.
 
 
 # ---------------------------------------------------------------------
@@ -264,26 +280,27 @@ PUBERTY_WIDTH_YEARS     = 1.0  # ASSUMED, placeholder. How wide the spurt is.
 #       T_PUBERTY_YEARS, regardless of the tank.
 
 B0_FUEL = 1.0
-# Defined as 1.0 by choice, not measured. The tank is a made-up quantity
+# ASSUMED, placeholder. Defined as 1.0 by choice, not measured. The tank is a made-up quantity
 # with no real units, so its full size is simply defined as "1 tank" and
 # c0 and alpha are expressed relative to that.
 
 C0_PER_YEAR = 0.12
 # ASSUMED, placeholder.
 # The steady drain. At 0.12 per year an untouched tank lasts 1/0.12 = 8.3
-# years. Starting at age 10, that is age 18.3 - LATER than the puberty
-# timer at 16. This is deliberate: with alpha = 0, the timer always wins
-# and the tank does nothing. That gives a clean control case.
+# years. Starting at age 11, that would empty it at 19.3 - LATER than the
+# puberty timer at 18.3. This is deliberate: with alpha = 0 the timer
+# always wins and the tank does nothing, which gives a clean control case.
+# Adding alpha is what can pull the tank forward of the timer.
 
-ALPHA_PER_CM = 0.0
+ALPHA_PER_CM = 0.0   # ASSUMED: the live value of the dial. Default off.
 # THE MAIN DIAL, and the default is OFF.
 # Extra tank drain per cm/year of growth speed. This encodes the
 # hypothesis "growing faster uses up the growth plate faster".
 # alpha = 0 means the hypothesis is switched off entirely.
 
-ALPHA_ZERO   = 0.0     # hypothesis off: the timer always closes the plates
-ALPHA_MEDIUM = 0.00677 # CALIBRATED: the exact tipping point, from calibrate.py.
-ALPHA_HIGH   = 0.01354 # CALIBRATED: twice the tipping point.
+ALPHA_ZERO   = 0.0     # ASSUMED: the control case, the dial switched off.     # hypothesis off: the timer always closes the plates
+ALPHA_MEDIUM = 0.00378 # CALIBRATED: the exact tipping point, from calibrate.py.
+ALPHA_HIGH   = 0.00756 # CALIBRATED: twice the tipping point.
 #
 # Why these values: the benchmark child grows about 30 cm between age 10
 # and 16. Over those 6 years the steady drain uses 0.12 * 6 = 0.72 of the
@@ -293,12 +310,14 @@ ALPHA_HIGH   = 0.01354 # CALIBRATED: twice the tipping point.
 # ALPHA_MEDIUM sits right at that tipping point on purpose, so the sweep
 # in Stage 3 straddles it.
 
-T_PUBERTY_YEARS = 17.5
-# ASSUMED, placeholder. The age at which the puberty timer closes the
-# plates on its own. MALE value: boys' growth plates fuse later than
-# girls'. Was 16.0 when the model had no sex.
+T_PUBERTY_YEARS = 18.3
+# HALF FROM SOURCE. The age at which the puberty timer closes the plates.
+# Read off the CDC median male velocity curve by stage5_fit.py as the age
+# that curve falls below 0.5 cm/year. The curve is real data; the
+# 0.5 cm/year cut-off for "effectively stopped" is my judgement call, so
+# this is not a pure measurement. Was 17.5 (ASSUMED) before Stage 5.
 
-BETA_PUBERTY_ACCEL = 0.0
+BETA_PUBERTY_ACCEL = 0.0   # ASSUMED: the live value of the dial. Default off.
 # THE OPTIONAL SECOND DIAL, default OFF as requested.
 # A direct effect in which high IGF-1 brings puberty forward. It is
 # implemented as a puberty CLOCK that can run fast:
@@ -314,19 +333,27 @@ BETA_PUBERTY_ACCEL = 0.0
 # 5. BODY WEIGHT AS THE CHILD GROWS  (Stage 4 only)
 # ---------------------------------------------------------------------
 
-WEIGHT_HEIGHT_EXPONENT = 3.0
-# ASSUMED, placeholder - but with a reason, see growth.weight_from_height.
+WEIGHT_HEIGHT_EXPONENT = 2.9352
+# FROM SOURCE: fitted by stage5_fit.py to CDC median weight against CDC
+# median height for boys aged 11-19 (RMS 1.59 kg). See data/SOURCE.md.
+#
+# Worth noting: this was ASSUMED to be exactly 3.0 before Stage 5, from
+# geometric similarity - weight is volume-like, height is a length, so a
+# child keeping the same body shape gains weight as the cube of height.
+# The real data says 2.935. The reasoning was sound and the data agrees
+# with it to within 2%.
 #     W(t) = W0 * (H(t) / H0) ** WEIGHT_HEIGHT_EXPONENT
 # Weight is volume-like and height is a length, so a child who kept the
 # same body shape while growing would gain weight as the CUBE of height.
 # An exponent of 2 would hold BMI constant, which is wrong - real BMI
 # rises through childhood, which requires an exponent above 2. For this
-# child, n = 3 takes BMI from 16.4 at 132 cm to about 20.3 at 164 cm.
+# child, the fitted n = 2.9352 takes BMI from 16.4 at 132 cm to about
+# 20.1 at 164 cm.
 #
 # Stages 1-3 ignore this entirely and hold weight at W0.
 
-STAGE4_FAST_DT_DAYS = 0.002
-STAGE4_SPIN_UP_DAYS = 25.0
+STAGE4_FAST_DT_DAYS = 0.002   # ASSUMED: numerical setting, checked for convergence.
+STAGE4_SPIN_UP_DAYS = 25.0    # ASSUMED: numerical setting, checked for convergence.
 # Stage 4 builds a lookup table over body weight, so it runs the fast
 # model hundreds of times. These coarser settings make it about three
 # times quicker. Checked against the defaults (dt 0.001, 40 days): mean
@@ -339,16 +366,16 @@ STAGE4_SPIN_UP_DAYS = 25.0
 # ---------------------------------------------------------------------
 
 SIM_END_AGE_YEARS = 20.0
-# Stop simulating here even if nothing has closed the plates. A safety
+# ASSUMED: numerical setting. Stop simulating here even if nothing has closed the plates. A safety
 # backstop, not a modelling choice.
 
 DT_GROWTH_YEARS = 0.005
-# Step size for the SLOW part of the model (height, tank, puberty clock),
+# ASSUMED: numerical setting. Step size for the SLOW part of the model (height, tank, puberty clock),
 # in years. 0.005 year is about 1.8 days. The slow variables change over
 # months and years, so this is plenty fine. See stage2_run.py for why the
 # slow and fast parts are stepped separately.
 
-DT_DAYS = 0.001
+DT_DAYS = 0.001   # ASSUMED: numerical setting, checked for convergence.
 # Integration step size, in days (= 1.44 minutes).
 # Rule of thumb: the step must be much smaller than the fastest timescale
 # in the system. The fastest here is GH elimination, 1/KE = 0.04 day, so

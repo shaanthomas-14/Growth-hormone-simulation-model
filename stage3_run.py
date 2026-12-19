@@ -307,10 +307,21 @@ def main():
     ok &= check("the plates never close after the puberty timer",
                 all(bool(np.all(closure[a] <= P.T_PUBERTY_YEARS + 1e-9))
                     for a in ALPHAS))
+    # Cross-stage consistency: the 1x point of this sweep must agree with
+    # running the 1x scenario on its own, the way Stage 2 does. Computed
+    # live rather than compared against a frozen number - a literal here
+    # goes stale the moment any parameter is refitted, and then reports a
+    # failure that is really just an out-of-date expectation.
     i1 = int(np.argmin(np.abs(DOSE_GRID - 1.0)))
-    ok &= check("the 1x point on the sweep matches Stage 2",
-                abs(results[P.ALPHA_ZERO][i1] - 164.2) < 0.15,
-                f"sweep says {results[P.ALPHA_ZERO][i1]:.2f} cm")
+    standalone = M.daily_steady_cycle(P.BASE_DOSE_MG_PER_KG_PER_DAY, P.W0_KG,
+                                      P.S0_DEFICIENT_UG_PER_DAY)
+    stage2_value = G.simulate_growth(standalone["I_cycle"],
+                                     standalone["I_mean"],
+                                     alpha=P.ALPHA_ZERO)["final_height"]
+    ok &= check("the 1x point on the sweep matches a standalone Stage 2 run",
+                abs(results[P.ALPHA_ZERO][i1] - stage2_value) < 0.01,
+                f"sweep {results[P.ALPHA_ZERO][i1]:.3f} cm vs "
+                f"standalone {stage2_value:.3f} cm")
 
     print()
     print("ALL SANITY CHECKS PASSED." if ok else "SOME CHECKS FAILED.")

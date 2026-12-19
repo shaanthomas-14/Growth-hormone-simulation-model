@@ -224,7 +224,7 @@ def test_the_fuel_tank_identity_holds():
 def test_alpha_can_never_produce_a_downturn():
     """no alpha makes extra hormone lower final height"""
     doses = np.linspace(0, 10, 21)
-    for a in (0.0, 0.00677, 0.01354, 0.03, 0.06):
+    for a in (0.0, P.ALPHA_MEDIUM, P.ALPHA_HIGH, 0.03, 0.06):
         hs = np.array([grow(d, alpha=a)["final_height"] for d in doses])
         assert np.all(np.diff(hs) >= -1e-6), \
             f"alpha={a} turned over, which contradicts the algebra"
@@ -259,7 +259,7 @@ def test_harm_does_not_depend_on_alpha():
 
 @test
 def test_weight_rises_faster_than_height():
-    """W = W0 (H/H0)^3 makes BMI rise as the child grows"""
+    """the fitted weight-height power law makes BMI rise as he grows"""
     w = G.weight_from_height(164.0, P.H0_CM, P.W0_KG)
     bmi_start = P.W0_KG / (P.H0_CM / 100) ** 2
     bmi_end = w / 1.64 ** 2
